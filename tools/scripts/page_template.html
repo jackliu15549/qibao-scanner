@@ -281,6 +281,7 @@ function market(c){ return String(c).charAt(0)==='6'?'sh':'sz'; }
 function stockKey(c){ return market(c)+c; }
 
 var STOCKS = DATA.stocks || [];
+var UNIVERSE = __UNIVERSE_JSON__ || [];
 var SIG_MAP = {};
 STOCKS.forEach(function(s){ SIG_MAP[s.code]=s; });
 
@@ -291,6 +292,7 @@ var POOL = [];
   function add(o){ if(!o||!o.code||seen[o.code])return; seen[o.code]=1;
     POOL.push({code:o.code,name:o.name,close:o.close,pct:o.pct,rank:o.rank||''}); }
   STOCKS.forEach(add);
+  UNIVERSE.forEach(function(p){ add({code:p[0],name:p[1]}); });
   (MARKET.gainers||[]).forEach(add);
   (MARKET.volr||[]).forEach(add);
   (MARKET.limits||[]).forEach(add);
@@ -370,6 +372,29 @@ function sparkline(vals,w,h,color){
   return '<svg width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'" fill="none">'+
     '<path d="'+d+'" stroke="'+color+'" stroke-width="1.3" stroke-linejoin="round"/>'+
     '<path d="'+d+'L'+w+','+h+' L0,'+h+'Z" fill="'+color+'" opacity=".12"/></svg>';
+}
+
+function openIndex(code){
+  var x=(MARKET.indices||[]).filter(function(i){return i.code===code})[0];
+  if(!x){ toast('暂无该指数数据'); return; }
+  var col=x.pct>0?'var(--up)':(x.pct<0?'var(--dn)':'var(--tx2)');
+  $('sheet-h').innerHTML='<span>'+x.name+'</span><span style="font-size:12px;color:var(--tx3)" onclick="closeSheet()">关闭</span>';
+  $('sheet-b').innerHTML=
+    '<div style="padding:16px">'+
+      '<div style="font-size:11px;color:var(--tx3)">'+MARKET.date+' 收盘 · '+x.time+'</div>'+
+      '<div style="font-size:30px;font-weight:800;color:'+col+';margin:6px 0 2px">'+n2(x.close)+'</div>'+
+      '<div style="font-size:13px;color:'+col+'">'+pc(x.chg)+'  '+pc(x.pct)+'%</div>'+
+      '<div style="margin:14px 0 6px;font-size:11px;color:var(--tx3)">近 40 日走势</div>'+
+      sparkline(x.trend||[],300,110,col)+
+      '<div class="stat4" style="margin-top:14px">'+
+        '<div><div class="k">今开</div><div class="v num">'+n2(x.open)+'</div></div>'+
+        '<div><div class="k">最高</div><div class="v num up">'+n2(x.high)+'</div></div>'+
+        '<div><div class="k">最低</div><div class="v num dn">'+n2(x.low)+'</div></div>'+
+        '<div><div class="k">昨收</div><div class="v num">'+n2(x.preclose)+'</div></div>'+
+      '</div>'+
+      '<div style="font-size:10px;color:var(--tx3);margin-top:12px">指数行情来自腾讯实时接口，走势为近 40 个交易日收盘价。</div>'+
+    '</div>';
+  $('mask').classList.add('on'); $('sheet').classList.add('on');
 }
 
 /* ============ 首页 ============ */
@@ -498,7 +523,7 @@ function viewMarket(){
   var b = MARKET.breadth||{};
   var igrid = (MARKET.indices||[]).slice(0,4).map(function(x,i){
     var col = x.pct>0?'#FF4B4B':(x.pct<0?'#12CB86':'#8B96AB');
-    return '<div class="ic">'+
+    return '<div class="ic" onclick="openIndex(\''+x.code+'\')">'+
       '<div class="n">'+x.label+'</div>'+
       '<div class="v num '+cls(x.pct)+'">'+n2(x.close)+'</div>'+
       '<div class="c num '+cls(x.pct)+'">'+pc(x.chg)+'  '+pc(x.pct)+'%</div>'+
@@ -808,7 +833,7 @@ function viewStock(){
   '<div class="ctabs">'+
     ['min','day','week'].map(function(k){
       var lb={min:'分时',day:'日K',week:'周K'}[k];
-      return '<div class="ctab'+(S.ch===k?' on':'')+'" onclick="S.ch=\''+k+'\';drawChart()">'+lb+'</div>';
+      return '<div class="ctab'+(S.ch===k?' on':'')+'" onclick="setChart(\''+k+'\')">'+lb+'</div>';
     }).join('')+
     '<div style="flex:1"></div>'+
     '<div class="ctab" id="ma-toggle" onclick="S.ma=!S.ma;drawChart()" style="font-size:11px">均线</div>'+
@@ -953,7 +978,13 @@ function loadChart(){
       drawKline();
     }).catch(function(e){ $('ohlc').textContent='ERR '+(e&&e.stack?e.stack:e); });
 }
-function drawChart(){ document.getElementById('ma-toggle').style.color=S.ma?'var(--gold)':'var(--tx3)'; loadChart(); }
+function setChart(k){
+  S.ch=k;
+  var ts=document.querySelectorAll('.ctab');
+  ['min','day','week'].forEach(function(key,i){ if(ts[i]) ts[i].classList.toggle('on',key===k); });
+  drawChart();
+}
+function drawChart(){ var m=$('ma-toggle'); if(m) m.style.color=S.ma?'var(--gold)':'var(--tx3)'; loadChart(); }
 function toWeek(bars){
   var out=[], cur=null, lastKey='';
   bars.forEach(function(b){
@@ -1103,6 +1134,7 @@ function drawKline(){
   var prev=view[view.length-2]||last;
   var ch=(last.c-prev.c)/prev.c*100;
   $('ohlc').innerHTML =
+    '<span style="color:var(--gold)">'+(S.ch==='week'?'周K':'日K')+'</span>'+
     '<span>'+last.d+'</span>'+
     '<span>开<b class="'+cls(last.o-last.c)+'">'+n2(last.o)+'</b></span>'+
     '<span>高<b class="up">'+n2(last.h)+'</b></span>'+
@@ -1165,7 +1197,7 @@ function drawMinute(){
     ctx.fillText(t, x, H-4);
   });
   var last=pts[n-1];
-  $('ohlc').innerHTML='<span>'+m.date+'</span><span>现价<b class="'+cls(last.p-pre)+'">'+n2(last.p)+'</b></span>'+
+  $('ohlc').innerHTML='<span style="color:var(--gold)">分时</span><span>'+m.date+'</span><span>现价<b class="'+cls(last.p-pre)+'">'+n2(last.p)+'</b></span>'+
     '<span>均价<b style="color:var(--gold)">'+n2(cum/n)+'</b></span>'+
     '<span>涨跌<b class="'+cls(last.p-pre)+'">'+pc((last.p-pre)/pre*100)+'%</b></span>'+
     '<span>累计量<b>'+n2(last.v,0)+'</b></span>';

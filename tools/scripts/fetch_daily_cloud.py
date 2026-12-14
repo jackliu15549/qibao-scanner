@@ -81,8 +81,10 @@ def fetch_one(bs_code):
             pct = round((float(close) / float(pre) - 1) * 100, 2) if float(pre) else 0.0
         except Exception:
             pct = 0.0
+        # Tencent kline volume is in lots (100 shares); amount in yuan.
+        amount = float(vol) * 100.0 * float(close)
         recs.append([date, bs_code, float(op), float(high), float(low), float(close),
-                     float(pre), float(vol), 0.0, 3, 0.0, pct, 1, is_st])
+                     float(pre), float(vol), amount, 3, 0.0, pct, 1, is_st])
         prev = close
 
     new_df = pd.DataFrame(recs, columns=FIELDS)

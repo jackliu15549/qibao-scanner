@@ -4,10 +4,13 @@ import json
 import shutil
 from pathlib import Path
 
+import pandas as pd
+
 ROOT = Path(__file__).resolve().parents[2]
 TPL = ROOT / "tools" / "scripts" / "page_template.html"
 SIG = ROOT / "results" / "qibao_scanner.json"
 MKT = ROOT / "results" / "market_snapshot.json"
+STOCK_LIST = ROOT / "data" / "meta" / "stock_list.parquet"
 OUT_WEB = ROOT / "deploy" / "qibao" / "index.html"
 OUT_APK = Path(r"C:\Users\liuni\qibao_app\app\src\main\assets\index.html")
 
@@ -18,7 +21,16 @@ def main():
     mkt = json.loads(MKT.read_text(encoding="utf-8"))
     html = html.replace("__DATA_JSON__", json.dumps(sig, ensure_ascii=False, separators=(",", ":")))
     html = html.replace("__MARKET_JSON__", json.dumps(mkt, ensure_ascii=False, separators=(",", ":")))
-    if "__DATA_JSON__" in html or "__MARKET_JSON__" in html:
+
+    universe = []
+    if STOCK_LIST.exists():
+        df = pd.read_parquet(STOCK_LIST)
+        code_col = "symbol" if "symbol" in df.columns else "ts_code"
+        name_col = next((c for c in ("name", "code_name") if c in df.columns), None)
+        if name_col:
+            universe = [[str(c), str(n)] for c, n in zip(df[code_col], df[name_col]) if str(c).isdigit()]
+    html = html.replace("__UNIVERSE_JSON__", json.dumps(universe, ensure_ascii=False, separators=(",", ":")))
+    if "__DATA_JSON__" in html or "__MARKET_JSON__" in html or "__UNIVERSE_JSON__" in html:
         raise SystemExit("占位符替换失败")
 
     OUT_WEB.parent.mkdir(parents=True, exist_ok=True)
