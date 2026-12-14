@@ -127,3 +127,19 @@ webView.loadUrl(ONLINE_URL + "?t=" + System.currentTimeMillis());
 - 数据说明修正为与云端一致：股票池约 `POOL.length` 只（不再写死 3212），日线为云端最近 70 个自然日前复权数据（不再是本地 5 年）。
 - Android 模拟器 `qibao30` 已配置，但 x86_64 镜像缺少 Hypervisor 驱动无法启动；真机（无线 adb）仍作为主要验证环境。
 
+## 九、v3.0 修复与发布
+
+| 问题 | 根因 | 修复 |
+|---|---|---|
+| 量比榜无数据 | 腾讯 K 线接口返回的 volume 是“手”，脚本把 amount 写死为 0；快照按 `amount > 5e7` 过滤后全空 | `fetch_daily_cloud.py` 按 `volume × 100 × close` 计算成交额；发布版快照 `volr` 已有 20 条 |
+| 大盘指数点击无数据 | 指数卡片没有点击事件 | 点击指数打开底部详情卡，展示点位、涨跌、近 40 日走势、开高低收 |
+| 搜索股票无结果 | 搜索池只包含信号和榜单约几十只 | 构建时把全量股票列表注入页面（发布版约 9071 条），“捷荣技术/002855”可搜到 |
+| K 线切换日/周后标记不更新 | 切换只改了 `S.ch` 并重绘，没有更新 tab 高亮；OHLC 也没显示周期 | 新增 `setChart()` 同步 tab 高亮，OHLC 行首显示“分时/日K/周K” |
+
+- 页面已重新部署：run `49367764789` 成功；带缓存参数访问验证 `volr=20`、全量股票池、新函数均存在。裸 URL 可能被 CDN 短暂缓存，App 内的刷新带 `?t=` 会拿到最新内容。
+- APK 已升级为 **v3.0**（versionCode 3），构建成功并发布到 GitHub Release：
+  - 发布页：`https://github.com/jackliu15549/qibao-scanner/releases/tag/v3.0`
+  - 下载地址：`https://github.com/jackliu15549/qibao-scanner/releases/download/v3.0/qibao_app_v3.0.apk`
+- 模拟器尝试：已安装 Android SDK 的 ARM64 系统镜像并创建 AVD `qibao30arm`，但当前 emulator 37.3.10 不支持在 x86_64 主机上运行 arm64 镜像；下载了官方雷电模拟器 9 安装包（签名有效），静默安装被系统 UAC/用户确认取消，因此未擅自绕过。验证以网页浏览器 + 此前真机截图为主。
+
+
