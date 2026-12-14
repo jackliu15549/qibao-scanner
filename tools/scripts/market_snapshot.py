@@ -61,7 +61,11 @@ def index_trend(code: str, n: int = 40) -> list:
 def main() -> None:
     t0 = time.time()
     meta = pd.read_parquet(META)
-    name_map = dict(zip(meta["symbol"].astype(str), meta["name"].astype(str)))
+    name_col = next((c for c in ("name", "code_name") if c in meta.columns), None)
+    if name_col:
+        name_map = dict(zip(meta["symbol"].astype(str), meta[name_col].astype(str)))
+    else:
+        name_map = {}
 
     panel = pd.concat(
         [pd.read_parquet(f) for f in sorted(DAILY.glob("ts_code=*.parquet"))],
