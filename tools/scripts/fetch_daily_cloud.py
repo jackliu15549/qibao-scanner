@@ -30,6 +30,14 @@ _local = threading.local()
 STOCK_NAMES = {}
 
 
+def normalize_code(raw):
+    """Accept 600000.SH / .SH600000 / sh.600000 and return sh.600000."""
+    digits = "".join(ch for ch in str(raw) if ch.isdigit())
+    if len(digits) != 6:
+        return ""
+    return ("sh." if digits[0] == "6" else "sz.") + digits
+
+
 def session():
     if not hasattr(_local, "s"):
         s = requests.Session()
@@ -93,14 +101,13 @@ def fetch_one(bs_code):
 def main():
     stock_df = pd.read_parquet(ROOT / "data" / "meta" / "stock_list.parquet")
     codes = stock_df.loc[stock_df["is_main"], "ts_code"].tolist()
-    bs_codes = [("sh." if c.endswith(".SH") else "sz.") + c[:6] for c in codes]
+    bs_codes = [c for c in (normalize_code(x) for x in codes) if c]
     global STOCK_NAMES
     name_col = next((c for c in ("name", "code_name") if c in stock_df.columns), None)
     names = (stock_df[name_col].astype(str) if name_col
              else pd.Series([""] * len(stock_df)))
     STOCK_NAMES = dict(zip(
-        [("sh." if c.endswith(".SH") else "sz.") + c[:6] for c in stock_df["ts_code"]],
-        names.tolist()))
+        [normalize_code(x) for x in stock_df["ts_code"]], names.tolist()))
     print(f"stocks: {len(bs_codes)}", flush=True)
     print(f"full: 70 bars | incremental: 10 bars | end: {END}", flush=True)
 
