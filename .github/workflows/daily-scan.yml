@@ -4,6 +4,8 @@ permissions:
   contents: write
 
 on:
+  push:
+    branches: [main]
   schedule:
     # 北京时间 9:05 = UTC 1:05 (周一到周五)
     - cron: '5 1 * * 1-5'
