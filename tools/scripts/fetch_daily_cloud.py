@@ -1,68 +1,84 @@
 # -*- coding: utf-8 -*-
-"""Cloud fetch for GitHub Actions.
+"""Cloud fetch for GitHub Actions using Tencent's public K-line API.
 
-- Stocks without a cached parquet file fetch the last 60 days (full enough for MACD/MA20).
-- Stocks with a cached parquet file fetch only the last 7 days (incremental).
-- Fetching is parallelised with a small process pool so the first run finishes in minutes.
+- Stocks without a cached parquet file fetch the last 70 days (full enough for MACD/MA20).
+- Stocks with a cached parquet file fetch only the last 10 days (incremental).
+- Requests run in a small thread pool so the first run finishes in minutes.
+
+Note: baostock history queries return no rows from GitHub Actions runners,
+so daily bars come from web.ifzq.gtimg.cn (the same source used for live K-line)
+while the stock list still comes from baostock.
 """
-import socket
+import threading
 import time
-from datetime import datetime, timedelta
-from multiprocessing import Pool
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
 from pathlib import Path
 
-import baostock as bs
 import pandas as pd
+import requests
 
-socket.setdefaulttimeout(90)
 ROOT = Path(__file__).resolve().parents[2]
 DAILY = ROOT / "data" / "daily"
 DAILY.mkdir(parents=True, exist_ok=True)
 
-FIELDS = ("date,code,open,high,low,close,preclose,volume,amount,"
-          "adjustflag,turn,pctChg,tradestatus,isST")
-NUM_COLS = ["open", "high", "low", "close", "preclose", "volume", "amount",
-            "turn", "pctChg", "adjustflag", "tradestatus", "isST"]
+FIELDS = ["date", "code", "open", "high", "low", "close", "preclose", "volume",
+          "amount", "adjustflag", "turn", "pctChg", "tradestatus", "isST"]
 
 END = datetime.now().strftime("%Y-%m-%d")
-START_FULL = (datetime.now() - timedelta(days=60)).strftime("%Y-%m-%d")
-START_INC = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d")
+_local = threading.local()
+STOCK_NAMES = {}
 
 
-def init_worker():
-    """Each process owns its own baostock connection."""
-    socket.setdefaulttimeout(90)
-    bs.login()
+def session():
+    if not hasattr(_local, "s"):
+        s = requests.Session()
+        s.headers.update({"User-Agent": "Mozilla/5.0"})
+        _local.s = s
+    return _local.s
 
 
-def fetch_one(code):
-    out = DAILY / f"ts_code={code}.parquet"
-    start = START_INC if out.exists() else START_FULL
+def fetch_one(bs_code):
+    """bs_code looks like sh.600000 or sz.000001."""
+    out = DAILY / f"ts_code={bs_code}.parquet"
+    count = 10 if out.exists() else 70
+    tcode = bs_code.replace(".", "")
+    url = ("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param="
+           f"{tcode},day,,,{count},qfq")
+
     rows = None
     for attempt in (1, 2):
         try:
-            rs = bs.query_history_k_data_plus(
-                code, FIELDS, start_date=start, end_date=END,
-                frequency="d", adjustflag="3")
-            rows = []
-            while (rs.error_code == "0") and rs.next():
-                rows.append(rs.get_row_data())
+            j = session().get(url, timeout=12).json()
+            node = j.get("data", {}).get(tcode, {})
+            src = node.get("qfqday") or node.get("day") or []
+            rows = [list(r) for r in src if len(r) >= 6]
             break
-        except Exception as e:
+        except Exception:
             if attempt == 1:
-                time.sleep(2)
+                time.sleep(1.5)
             else:
-                return ("error", code, str(e))
+                return ("error", bs_code, "request failed")
 
     if not rows:
-        return ("skip", code, "")
+        return ("skip", bs_code, "")
 
-    new_df = pd.DataFrame(rows, columns=FIELDS.split(","))
+    recs = []
+    prev = None
+    is_st = 1 if "ST" in STOCK_NAMES.get(bs_code, "").upper() else 0
+    for r in rows:
+        date, op, close, high, low, vol = r[:6]
+        pre = prev if prev is not None else close
+        try:
+            pct = round((float(close) / float(pre) - 1) * 100, 2) if float(pre) else 0.0
+        except Exception:
+            pct = 0.0
+        recs.append([date, bs_code, float(op), float(high), float(low), float(close),
+                     float(pre), float(vol), 0.0, 3, 0.0, pct, 1, is_st])
+        prev = close
+
+    new_df = pd.DataFrame(recs, columns=FIELDS)
     new_df["date"] = pd.to_datetime(new_df["date"])
-    for c in NUM_COLS:
-        if c in new_df.columns:
-            new_df[c] = pd.to_numeric(new_df[c], errors="coerce")
-
     if out.exists():
         try:
             old_df = pd.read_parquet(out)
@@ -71,20 +87,28 @@ def fetch_one(code):
         except Exception:
             pass
     new_df.drop_duplicates(subset=["date"], keep="last").to_parquet(out, index=False)
-    return ("ok", code, start)
+    return ("ok", bs_code, "inc" if count == 10 else "full")
 
 
 def main():
     stock_df = pd.read_parquet(ROOT / "data" / "meta" / "stock_list.parquet")
     codes = stock_df.loc[stock_df["is_main"], "ts_code"].tolist()
     bs_codes = [("sh." if c.endswith(".SH") else "sz.") + c[:6] for c in codes]
+    global STOCK_NAMES
+    name_col = next((c for c in ("name", "code_name") if c in stock_df.columns), None)
+    names = (stock_df[name_col].astype(str) if name_col
+             else pd.Series([""] * len(stock_df)))
+    STOCK_NAMES = dict(zip(
+        [("sh." if c.endswith(".SH") else "sz.") + c[:6] for c in stock_df["ts_code"]],
+        names.tolist()))
     print(f"stocks: {len(bs_codes)}", flush=True)
-    print(f"full: {START_FULL}..{END} | incremental: {START_INC}..{END}", flush=True)
+    print(f"full: 70 bars | incremental: 10 bars | end: {END}", flush=True)
 
     updated = skipped = errors = 0
-    with Pool(processes=6, initializer=init_worker) as pool:
-        for i, (status, code, detail) in enumerate(
-                pool.imap_unordered(fetch_one, bs_codes, chunksize=4), 1):
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [pool.submit(fetch_one, code) for code in bs_codes]
+        for i, fut in enumerate(as_completed(futures), 1):
+            status, code, detail = fut.result()
             if status == "ok":
                 updated += 1
             elif status == "skip":
