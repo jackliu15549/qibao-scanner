@@ -117,3 +117,13 @@ webView.loadUrl(ONLINE_URL + "?t=" + System.currentTimeMillis());
 - Git Credential Manager 的 GitHub OAuth 授权是本机推送代码所需，属于正常授权，凭据保存在本机，不写在项目里。
 - WorkBuddy 上已发布的页面仍可访问，但重新编译后的 APK 已指向 GitHub Pages；以后以 GitHub Pages 为准。
 - adb 无线连接使用动态端口，手机重启或关闭无线调试后端口会变，重新执行 `adb mdns services` 和 `adb connect IP:PORT` 即可。
+
+## 八、后续优化（2026-12-15 夜间）
+
+- 工作流已加 `push: branches: [main]`：代码 push 到 main 即自动重建并发布，不再需要手动点 Run workflow。
+- 刷新按钮与下拉刷新改为带时间戳的全新 URL（`?t=Date.now()`），绕过缓存，确保拿到 Pages 最新页面。
+- 顶栏新增数据滞后提示：数据日期超过 2 天会显示「数据滞后 X 天」，避免误把旧信号当最新。
+- 「我的」页新增「自动刷新页面」开关（默认开启）：App 在前台且停留非个股页时，每 15 分钟自动加载最新云端数据；可在「我的 → 自动同步」关闭。
+- 数据说明修正为与云端一致：股票池约 `POOL.length` 只（不再写死 3212），日线为云端最近 70 个自然日前复权数据（不再是本地 5 年）。
+- Android 模拟器 `qibao30` 已配置，但 x86_64 镜像缺少 Hypervisor 驱动无法启动；真机（无线 adb）仍作为主要验证环境。
+
