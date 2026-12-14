@@ -1,0 +1,41 @@
+{
+  "timestamp": "2026-12-12T01:54:30",
+  "sources": {
+    "zzshare.stock_basic": {
+      "ok": true,
+      "detail": "{'rows': 5608, 'columns': ['ts_code', 'name', 'exchange', 'list_status']}"
+    },
+    "zzshare.daily": {
+      "ok": true,
+      "detail": "{'rows': 1, 'columns': ['ts_code', 'trade_date', 'open', 'high', 'low', 'close', 'volume', 'turnover', 'factor', 'prev_close', 'avg_price', 'high_limit', 'low_limit', 'turnover_rate', 'amp_rate', 'quote_rate', 'is_paused', 'is_st']}"
+    },
+    "zzshare.stk_mins": {
+      "ok": true,
+      "detail": "{'rows': 10, 'columns': ['ts_code', 'trade_time', 'open', 'high', 'low', 'close', 'vol', 'amount'], 'trade_time_sample': '202612111500'}"
+    },
+    "zzshare.uplimit_stocks": {
+      "ok": true,
+      "detail": "{'type': 'list', 'len': 391, 'columns': ['stock_name', 'up_limit_desc', 'auction_buy', 'fd_max', 'up_limit_keep_times', 'next_gt9_turnover', 'fd_close', 'plate_code', 'next_day', 'next_gt9_offer_v', 'amount', 'next_open_pct', 'next_gt9_time', 'id', 'stock_code', 'next_close_pct', 'next_open_yi', 'up_limit_type', 'auction_pre1max_ratio', 'checked', 'auction_turnover', 'auction_money', 'market_c', 'date1', 'up_limit_time', 'auction_offer', 'market_c_c'], 'sample_row': {'stock_name': '再升科技', 'up_limit_desc': '4连板', 'auction_buy': 0.2, 'fd_max': 7.3, 'up_limit_keep_times': '4', 'next_gt9_turnover': 34.64, 'fd_close': 1.97, 'plate_code': '801001', 'next_day': '2025-12-12', 'next_gt9_offer_v': 13.35, 'amount': 6.78, 'next_open_pct': 4.44, 'next_gt9_time': '093024', 'id': 367320, 'stock_code': '603601', 'next_close_pct': 10.05, 'next_open_yi': 0.0, 'up_limit_type': '一', 'auction_pre1max_ratio': 0.47, 'checked': None, 'auction_turnover': 20.2, 'auction_money': 1.43, 'market_c': 78.91, 'date1': '2025-12-11', 'up_limit_time': '09:30', 'auction_offer': 0.19, 'market_c_c': 78.91}}"
+    },
+    "zzshare.stk_mins_quality_check": {
+      "ok": false,
+      "detail": "rows=10 (期望48), 首根=202612111500, 末根=202612111415"
+    },
+    "zzshare.trade_days": {
+      "ok": true,
+      "detail": "rows=10, sample={0: '2026-11-30'}"
+    },
+    "baostock.daily": {
+      "ok": true,
+      "detail": "rows=9, err=0, sample=['2025-12-01', 'sh.600000', '11.4100', '11.5500', '11.3700', '11.5400', '68000214', '779356764.1000', '0.522600']"
+    },
+    "baostock.min5": {
+      "ok": true,
+      "detail": "rows=48, err=0, sample=['2025-12-11', '20251211093500000', 'sh.600000', '11.3000', '11.3000', '11.2200', '11.2400', '3084300', '34735392.0000']"
+    },
+    "akshare": {
+      "ok": false,
+      "detail": "Push2RateLimitError: 东方财富 push2 行情服务器断开了连接，通常是短时间内请求过多，当前 IP 被临时限流。首次限流一般约 5 分钟后恢复，反复触发后可能需要 40 分钟以上；等待期间不要重复调用东方财富的行情接口，否则会延长限流。"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "round_id": 48,
+  "strategy": "oversold_yang",
+  "strategy_name": "超跌首阳",
+  "start_date": "2026-07-08",
+  "end_date": "2026-09-30",
+  "initial": 1000000,
+  "final_value": 5996684.0,
+  "return_pct": 499.67,
+  "peak": 5996684.0,
+  "max_drawdown": 0.0,
+  "n_trades": 482,
+  "n_buys": 241,
+  "n_sells": 241,
+  "win_rate": 92.1,
+  "params": {
+    "take_profit": 0.03,
+    "stop_loss": -0.05,
+    "max_hold": 10,
+    "max_positions": 8,
+    "pos_size": 0.15,
+    "t0": true
+  }
+}

@@ -1,0 +1,30 @@
+candidates=3352, unique events=3352
+login success!
+resume: 465 events already cached
+timed out
+接收数据异常，请稍后再试。
+timed out
+接收数据异常，请稍后再试。
+timed out
+接收数据异常，请稍后再试。
+'utf-8' codec can't decode byte 0xde in position 1: invalid continuation byte
+接收数据异常，请稍后再试。
+  ...600/3352, cached_events=134, fails=2
+  ...800/3352, cached_events=334, fails=2
+  ...1000/3352, cached_events=534, fails=2
+  ...1200/3352, cached_events=734, fails=2
+  ...1400/3352, cached_events=934, fails=2
+  ...1600/3352, cached_events=1134, fails=2
+  ...1800/3352, cached_events=1334, fails=2
+  ...2000/3352, cached_events=1534, fails=2
+  ...2200/3352, cached_events=1734, fails=2
+  ...2400/3352, cached_events=1934, fails=2
+  ...2600/3352, cached_events=2134, fails=2
+  ...2800/3352, cached_events=2333, fails=4
+  ...3000/3352, cached_events=2533, fails=4
+  ...3200/3352, cached_events=2733, fails=4
+logout success!
+
+=== 分钟缓存累计 1277616 行, 1688 股, {2021: 12288, 2022: 289248, 2023: 160512, 2024: 243840, 2025: 269664, 2026: 302064} -> F:\股票量化测试\data\min5\min5_cache.parquet ===
+失败 18 条已归档
+EXIT=0

@@ -1,0 +1,53 @@
+main board stocks: 3212, window=2021-12-08..2026-12-12
+todo: 3012
+login success!
+timed out
+接收数据异常，请稍后再试。
+timed out
+接收数据异常，请稍后再试。
+'utf-8' codec can't decode byte 0x8b in position 2: invalid start byte
+接收数据异常，请稍后再试。
+  ...100/3012 done
+  ...200/3012 done
+  ...300/3012 done
+  ...400/3012 done
+  ...500/3012 done
+timed out
+接收数据异常，请稍后再试。
+timed out
+接收数据异常，请稍后再试。
+'utf-8' codec can't decode byte 0xad in position 4: invalid start byte
+接收数据异常，请稍后再试。
+  ...600/3012 done
+  ...700/3012 done
+  ...800/3012 done
+  ...900/3012 done
+  ...1000/3012 done
+  ...1100/3012 done
+  ...1200/3012 done
+  ...1300/3012 done
+  ...1400/3012 done
+  ...1500/3012 done
+  ...1600/3012 done
+  ...1700/3012 done
+  ...1800/3012 done
+  ...1900/3012 done
+  ...2000/3012 done
+  ...2100/3012 done
+  ...2200/3012 done
+  ...2300/3012 done
+  ...2400/3012 done
+  ...2500/3012 done
+  ...2600/3012 done
+timed out
+接收数据异常，请稍后再试。
+'utf-8' codec can't decode byte 0xa5 in position 2: invalid start byte
+接收数据异常，请稍后再试。
+  ...2700/3012 done
+  ...2800/3012 done
+  ...2900/3012 done
+  ...3000/3012 done
+logout success!
+
+=== saved 3212 stock files (sampled rows/50 files=60750) ===
+EXIT=0

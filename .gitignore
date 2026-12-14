@@ -1,0 +1,21 @@
+# Data (fetched by GitHub Actions)
+data/daily/
+data/meta/stock_list.parquet
+data/meta/_board_progress.json
+
+# Python
+tools/venv/
+__pycache__/
+*.pyc
+
+# Build output
+*.apk
+deploy/qibao/data.json
+
+# WorkBuddy
+.workbuddy/
+.wbapp_*.genie
+
+# OS
+.DS_Store
+Thumbs.db

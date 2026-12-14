@@ -1,0 +1,9 @@
+candidates=3352, unique events=3352
+login success!
+  ...200/3352, cached_events=200, fails=0
+  ...400/3352, cached_events=400, fails=0
+logout failed!
+
+=== 分钟缓存 178560 行, 398 股 -> F:\股票量化测试\data\min5\min5_cache.parquet ===
+失败 2887 条已归档
+EXIT=0

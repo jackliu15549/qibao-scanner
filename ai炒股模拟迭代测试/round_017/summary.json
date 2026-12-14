@@ -1,0 +1,24 @@
+{
+  "round_id": 17,
+  "strategy": "boll_lower",
+  "strategy_name": "布林下轨反弹",
+  "start_date": "2025-12-11",
+  "end_date": "2026-03-16",
+  "initial": 1000000,
+  "final_value": 560430.0,
+  "return_pct": -43.96,
+  "peak": 1000000,
+  "max_drawdown": 43.96,
+  "n_trades": 380,
+  "n_buys": 190,
+  "n_sells": 190,
+  "win_rate": 25.8,
+  "params": {
+    "take_profit": 0.08,
+    "stop_loss": -0.07,
+    "max_hold": 3,
+    "max_positions": 8,
+    "pos_size": 0.2,
+    "t0": true
+  }
+}

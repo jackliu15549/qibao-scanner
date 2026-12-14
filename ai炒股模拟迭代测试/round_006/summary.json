@@ -1,0 +1,24 @@
+{
+  "round_id": 6,
+  "strategy": "macd_gold",
+  "strategy_name": "MACD金叉",
+  "start_date": "2023-09-15",
+  "end_date": "2023-12-15",
+  "initial": 1000000,
+  "final_value": 1774987.0,
+  "return_pct": 77.5,
+  "peak": 1775325.0,
+  "max_drawdown": 0.02,
+  "n_trades": 144,
+  "n_buys": 72,
+  "n_sells": 72,
+  "win_rate": 76.4,
+  "params": {
+    "take_profit": 0.03,
+    "stop_loss": -0.07,
+    "max_hold": 5,
+    "max_positions": 3,
+    "pos_size": 0.15,
+    "t0": false
+  }
+}

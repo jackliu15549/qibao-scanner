@@ -1,0 +1,24 @@
+{
+  "round_id": 27,
+  "strategy": "oversold_yang",
+  "strategy_name": "超跌首阳",
+  "start_date": "2023-03-21",
+  "end_date": "2023-06-16",
+  "initial": 1000000,
+  "final_value": 2345165.0,
+  "return_pct": 134.52,
+  "peak": 2345165.0,
+  "max_drawdown": 0.0,
+  "n_trades": 396,
+  "n_buys": 198,
+  "n_sells": 198,
+  "win_rate": 77.8,
+  "params": {
+    "take_profit": 0.08,
+    "stop_loss": -0.07,
+    "max_hold": 3,
+    "max_positions": 8,
+    "pos_size": 0.2,
+    "t0": true
+  }
+}

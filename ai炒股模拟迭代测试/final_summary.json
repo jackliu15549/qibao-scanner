@@ -1,0 +1,28 @@
+{
+  "total_rounds": 100,
+  "avg_return": 184.63,
+  "median_return": 169.62,
+  "best_return": 505.12,
+  "worst_return": -43.96,
+  "profitable_rounds": 98,
+  "avg_final_value": 2846317.0,
+  "best_strategy": "超跌首阳",
+  "best_params": {
+    "take_profit": 0.08,
+    "stop_loss": -0.07,
+    "max_hold": 3,
+    "max_positions": 8,
+    "pos_size": 0.2,
+    "t0": true
+  },
+  "strategy_usage": {
+    "macd_gold": 7,
+    "rsi_oversold": 1,
+    "oversold_yang": 85,
+    "boll_lower": 1,
+    "macd_gold_water": 1,
+    "bullish_align": 1,
+    "platform_breakout": 3,
+    "kdj_oversold": 1
+  }
+}

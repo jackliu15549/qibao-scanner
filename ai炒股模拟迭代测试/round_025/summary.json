@@ -1,0 +1,24 @@
+{
+  "round_id": 25,
+  "strategy": "bullish_align",
+  "strategy_name": "多头排列突破",
+  "start_date": "2025-02-07",
+  "end_date": "2025-05-07",
+  "initial": 1000000,
+  "final_value": 2026158.0,
+  "return_pct": 102.62,
+  "peak": 2026158.0,
+  "max_drawdown": 0.0,
+  "n_trades": 370,
+  "n_buys": 185,
+  "n_sells": 185,
+  "win_rate": 82.2,
+  "params": {
+    "take_profit": 0.03,
+    "stop_loss": -0.07,
+    "max_hold": 7,
+    "max_positions": 5,
+    "pos_size": 0.1,
+    "t0": true
+  }
+}

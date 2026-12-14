@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>起爆器扫描结果 — 2026-12-11</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg: #0a0e17; --card: #131825; --border: #1e2a3a;
+  --text: #e0e6ed; --muted: #6b7a8f; --accent: #00d4aa;
+  --red: #ff4757; --green: #00d4aa; --gold: #ffd700;
+  --blue: #4a9eff; --purple: #a855f7; --orange: #ff8c00;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  min-height: 100vh; padding: 20px;
+}
+.container { max-width: 1400px; margin: 0 auto; }
+header {
+  text-align: center; padding: 30px 0 20px;
+  border-bottom: 1px solid var(--border); margin-bottom: 30px;
+}
+header h1 {
+  font-size: 28px; font-weight: 700;
+  background: linear-gradient(135deg, var(--accent), var(--blue));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+header p { color: var(--muted); margin-top: 8px; font-size: 14px; }
+
+.score-badge {
+  display: inline-block; padding: 2px 8px; border-radius: 4px;
+  font-size: 11px; font-weight: 700; margin-left: 6px;
+}
+.score-s { background: rgba(255,71,87,0.2); color: var(--red); }
+.score-a { background: rgba(255,140,0,0.2); color: var(--orange); }
+.score-b { background: rgba(0,212,170,0.15); color: var(--accent); }
+
+.card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; padding: 20px; margin-bottom: 20px;
+  position: relative; overflow: hidden;
+}
+.card::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+}
+.card h2 { font-size: 16px; margin-bottom: 16px; color: var(--accent); }
+
+.stock-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  gap: 16px;
+}
+.stock-card {
+  background: rgba(255,255,255,0.02); border: 1px solid var(--border);
+  border-radius: 10px; padding: 16px; transition: all 0.2s;
+  cursor: pointer;
+}
+.stock-card:hover {
+  border-color: var(--accent); background: rgba(0,212,170,0.05);
+  transform: translateY(-2px);
+}
+.stock-card.s-rank { border-color: rgba(255,71,87,0.3); }
+.stock-card.a-rank { border-color: rgba(255,140,0,0.3); }
+.stock-card.b-rank { border-color: rgba(0,212,170,0.2); }
+
+.stock-header {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 12px;
+}
+.stock-name { font-size: 18px; font-weight: 700; }
+.stock-code { font-size: 12px; color: var(--muted); margin-left: 8px; }
+.stock-price { font-size: 22px; font-weight: 700; }
+.stock-change { font-size: 14px; font-weight: 600; }
+
+.metrics-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+  margin-bottom: 12px;
+}
+.metric {
+  text-align: center; padding: 8px 4px;
+  background: rgba(0,0,0,0.2); border-radius: 6px;
+}
+.metric-label { font-size: 10px; color: var(--muted); }
+.metric-value { font-size: 14px; font-weight: 600; margin-top: 2px; }
+
+.tag-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.tag {
+  display: inline-block; padding: 2px 8px; border-radius: 4px;
+  font-size: 10px; font-weight: 500;
+}
+.tag-bull { background: rgba(0,212,170,0.15); color: var(--green); }
+.tag-warn { background: rgba(255,215,0,0.15); color: var(--gold); }
+.tag-danger { background: rgba(255,71,87,0.15); color: var(--red); }
+.tag-info { background: rgba(74,158,255,0.15); color: var(--blue); }
+
+.summary-bar {
+  display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 20px;
+}
+.summary-item {
+  flex: 1; min-width: 120px; text-align: center;
+  padding: 12px; background: var(--card); border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.summary-item .num { font-size: 24px; font-weight: 700; }
+.summary-item .label { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+.chart-wrap { height: 200px; margin-top: 12px; }
+
+.legend {
+  display: flex; gap: 16px; justify-content: center; flex-wrap: wrap;
+  margin-top: 12px; font-size: 12px; color: var(--muted);
+}
+.legend-item { display: flex; align-items: center; gap: 4px; }
+.legend-dot { width: 8px; height: 8px; border-radius: 50%; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>起爆器扫描结果</h1>
+    <p>MACD水上起爆 · 连续信号 · 火箭发射特征 · 2026-12-11 收盘</p>
+  </header>
+
+  <div class="summary-bar">
+    <div class="summary-item">
+      <div class="num" style="color:var(--accent)">12</div>
+      <div class="label">符合条件</div>
+    </div>
+    <div class="summary-item">
+      <div class="num" style="color:var(--red)">5</div>
+      <div class="label">S级(涨停封板)</div>
+    </div>
+    <div class="summary-item">
+      <div class="num" style="color:var(--orange)">4</div>
+      <div class="label">A级(强势加速)</div>
+    </div>
+    <div class="summary-item">
+      <div class="num" style="color:var(--accent)">3</div>
+      <div class="label">B级(关注)</div>
+    </div>
+    <div class="summary-item">
+      <div class="num" style="color:var(--green)">3196</div>
+      <div class="label">扫描池</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>MACD柱强度排行（红柱越大=动能越强）</h2>
+    <div class="chart-wrap"><canvas id="macd-chart"></canvas></div>
+    <div class="legend">
+      <div class="legend-item"><div class="legend-dot" style="background:var(--red)"></div>S级(涨停)</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--orange)"></div>A级(强势)</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--accent)"></div>B级(关注)</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>12只起爆信号股详情</h2>
+    <div class="stock-grid" id="stock-grid"></div>
+  </div>
+
+  <div class="card">
+    <h2>筛选条件说明</h2>
+    <div style="font-size:13px;color:var(--muted);line-height:1.8">
+      <p>1. <b style="color:var(--text)">MACD水上金叉</b>：DIF>0, DEA>0, DIF>DEA（趋势确认）</p>
+      <p>2. <b style="color:var(--text)">MACD红柱连续递增</b>：近4日红柱逐日放大（加速信号）</p>
+      <p>3. <b style="color:var(--text)">量比≥1.5</b>：当日成交量≥1.5倍20日均量（资金进场）</p>
+      <p>4. <b style="color:var(--text)">均线多头排列</b>：MA5>MA10>MA20（趋势向上）</p>
+      <p>5. <b style="color:var(--text)">近20日有涨停</b>：至少1次涨停（资金介入痕迹）</p>
+      <p>6. <b style="color:var(--text)">近5日最多1阴线</b>：回调只一天=强势控盘</p>
+      <p>7. <b style="color:var(--text)">股价≥20日最高85%</b>：接近新高</p>
+      <p>8. <b style="color:var(--text)">当日阳线</b>：收阳</p>
+      <p>9. <b style="color:var(--text)">沪深主板·非ST·非停牌</b></p>
+    </div>
+  </div>
+</div>
+
+<script>
+const stocks = [
+  {rank:'S',code:'001221',name:'悍高集团',close:42.86,pct:10.0,dif:1.609,dea:0.702,macd:1.813,ma5:38.76,ma10:36.64,ma20:34.71,volR:2.6,hiPct:100,lim:1,rsi:94.3,down:1},
+  {rank:'S',code:'603112',name:'华翔股份',close:21.79,pct:10.0,dif:1.194,dea:0.461,macd:1.466,ma5:19.63,ma10:17.47,ma20:16.05,volR:2.4,hiPct:100,lim:3,rsi:98.4,down:1},
+  {rank:'S',code:'002017',name:'东信和平',close:17.38,pct:10.0,dif:0.812,dea:0.162,macd:1.301,ma5:14.95,ma10:13.65,ma20:12.33,volR:2.6,hiPct:100,lim:4,rsi:83.0,down:1},
+  {rank:'S',code:'000521',name:'长虹美菱',close:7.00,pct:10.1,dif:0.563,dea:0.332,macd:0.462,ma5:6.33,ma10:5.56,ma20:5.08,volR:2.3,hiPct:100,lim:7,rsi:89.4,down:0},
+  {rank:'S',code:'603166',name:'福达股份',close:13.34,pct:10.0,dif:0.378,dea:0.154,macd:0.447,ma5:11.49,ma10:11.32,ma20:10.75,volR:2.2,hiPct:100,lim:4,rsi:77.9,down:1},
+  {rank:'A',code:'001306',name:'夏厦精密',close:66.20,pct:0.1,dif:2.180,dea:0.437,macd:3.486,ma5:63.76,ma10:59.02,ma20:55.39,volR:1.8,hiPct:95.6,lim:4,rsi:86.4,down:0},
+  {rank:'A',code:'603040',name:'新坐标',close:49.00,pct:3.9,dif:2.017,dea:0.364,macd:3.307,ma5:45.59,ma10:41.85,ma20:38.15,volR:2.0,hiPct:94.5,lim:7,rsi:82.0,down:1},
+  {rank:'A',code:'002268',name:'电科网安',close:24.58,pct:5.0,dif:2.373,dea:1.052,macd:2.643,ma5:21.91,ma10:18.26,ma20:15.21,volR:2.5,hiPct:99.7,lim:6,rsi:99.9,down:0},
+  {rank:'A',code:'603662',name:'柯力传感',close:62.78,pct:4.2,dif:1.975,dea:1.177,macd:1.596,ma5:56.39,ma10:56.08,ma20:52.74,volR:2.1,hiPct:99.1,lim:3,rsi:75.2,down:1},
+  {rank:'B',code:'003010',name:'若羽臣',close:34.38,pct:4.7,dif:1.227,dea:0.465,macd:1.524,ma5:31.61,ma10:29.16,ma20:28.09,volR:2.0,hiPct:99.5,lim:1,rsi:95.2,down:1},
+  {rank:'B',code:'002568',name:'百润股份',close:20.09,pct:0.0,dif:0.632,dea:0.149,macd:0.966,ma5:19.56,ma10:18.13,ma20:17.20,volR:1.7,hiPct:99.5,lim:1,rsi:99.8,down:0},
+  {rank:'B',code:'600933',name:'爱柯迪',close:16.43,pct:6.0,dif:0.365,dea:0.004,macd:0.722,ma5:14.69,ma10:13.94,ma20:13.46,volR:2.6,hiPct:98.7,lim:1,rsi:99.8,down:0},
+];
+
+const rankColors = {S:'var(--red)',A:'var(--orange)',B:'var(--accent)'};
+const rankLabels = {S:'S级·涨停封板',A:'A级·强势加速',B:'B级·关注'};
+const rankClass = {S:'s-rank',A:'a-rank',B:'b-rank'};
+
+// 渲染股票卡片
+const grid = document.getElementById('stock-grid');
+stocks.forEach(s => {
+  const pctClass = s.pct >= 0 ? 'pos' : 'neg';
+  const pctStr = (s.pct >= 0 ? '+' : '') + s.pct.toFixed(1) + '%';
+  const tags = [];
+  tags.push(`<span class="tag tag-bull">MACD柱 ${s.macd.toFixed(2)}</span>`);
+  tags.push(`<span class="tag tag-info">量比 ${s.volR.toFixed(1)}</span>`);
+  tags.push(`<span class="tag tag-bull">近高 ${s.hiPct.toFixed(0)}%</span>`);
+  tags.push(`<span class="tag tag-warn">涨停${s.lim}次</span>`);
+  if (s.down === 0) tags.push(`<span class="tag tag-bull">零阴线</span>`);
+  else tags.push(`<span class="tag tag-info">${s.down}阴线</span>`);
+  if (s.rsi > 90) tags.push(`<span class="tag tag-danger">RSI超买</span>`);
+
+  const card = document.createElement('div');
+  card.className = `stock-card ${rankClass[s.rank]}`;
+  card.innerHTML = `
+    <div class="stock-header">
+      <div>
+        <span class="stock-name">${s.name}</span>
+        <span class="stock-code">${s.code}</span>
+        <span class="score-badge score-${s.rank}">${rankLabels[s.rank]}</span>
+      </div>
+      <div style="text-align:right">
+        <div class="stock-price">¥${s.close.toFixed(2)}</div>
+        <div class="stock-change" style="color:${pctClass==='pos'?'var(--green)':'var(--red)'}">${pctStr}</div>
+      </div>
+    </div>
+    <div class="metrics-grid">
+      <div class="metric"><div class="metric-label">DIF</div><div class="metric-value" style="color:var(--blue)">${s.dif.toFixed(3)}</div></div>
+      <div class="metric"><div class="metric-label">DEA</div><div class="metric-value" style="color:var(--purple)">${s.dea.toFixed(3)}</div></div>
+      <div class="metric"><div class="metric-label">MACD柱</div><div class="metric-value" style="color:var(--red)">${s.macd.toFixed(3)}</div></div>
+    </div>
+    <div class="metrics-grid">
+      <div class="metric"><div class="metric-label">MA5</div><div class="metric-value">${s.ma5.toFixed(2)}</div></div>
+      <div class="metric"><div class="metric-label">MA10</div><div class="metric-value">${s.ma10.toFixed(2)}</div></div>
+      <div class="metric"><div class="metric-label">MA20</div><div class="metric-value">${s.ma20.toFixed(2)}</div></div>
+    </div>
+    <div class="tag-row">${tags.join('')}</div>
+  `;
+  grid.appendChild(card);
+});
+
+// MACD柱排行图
+const sorted = [...stocks].sort((a,b) => b.macd - a.macd);
+new Chart(document.getElementById('macd-chart'), {
+  type: 'bar',
+  data: {
+    labels: sorted.map(s => s.name),
+    datasets: [{
+      label: 'MACD柱',
+      data: sorted.map(s => s.macd),
+      backgroundColor: sorted.map(s => rankColors[s.rank]),
+      borderRadius: 4
+    }]
+  },
+  options: {
+    indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { grid: { color: '#1e2a3a' }, ticks: { color: '#6b7a8f' } },
+      y: { grid: { display: false }, ticks: { color: '#e0e6ed', font: { size: 11 } } }
+    }
+  }
+});
+</script>
+</body>
+</html>

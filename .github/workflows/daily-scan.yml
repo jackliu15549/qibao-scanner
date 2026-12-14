@@ -1,0 +1,58 @@
+name: Daily Qibao Scan
+
+permissions:
+  contents: write
+
+on:
+  schedule:
+    # 北京时间 9:05 = UTC 1:05 (周一到周五)
+    - cron: '5 1 * * 1-5'
+  workflow_dispatch:  # 支持手动触发
+
+jobs:
+  scan-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore data cache
+        uses: actions/cache@v4
+        with:
+          path: data/daily
+          key: qibao-daily-${{ github.run_id }}
+          restore-keys: |
+            qibao-daily-
+
+      - name: Fetch stock list
+        run: |
+          mkdir -p data/meta
+          python tools/scripts/fetch_stock_list_baostock.py
+
+      - name: Fetch daily data
+        run: python tools/scripts/fetch_daily_cloud.py
+
+      - name: Run qibao scanner
+        run: python tools/scripts/qibao_scanner.py
+
+      - name: Run market snapshot
+        run: python tools/scripts/market_snapshot.py
+
+      - name: Build page
+        run: python tools/scripts/build_page.py
+
+      - name: Deploy to GitHub Pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./deploy/qibao

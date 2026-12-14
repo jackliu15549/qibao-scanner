@@ -1,0 +1,35 @@
+window=20211208..20261212, total_days=1215, todo=1215
+  ...50/1215 done, events so far=7647
+  ...100/1215 done, events so far=16198
+  ...150/1215 done, events so far=27999
+  ...200/1215 done, events so far=35759
+  ...250/1215 done, events so far=44020
+  ...300/1215 done, events so far=49334
+  ...350/1215 done, events so far=53978
+  ...400/1215 done, events so far=59657
+  ...450/1215 done, events so far=64542
+  ...500/1215 done, events so far=71668
+  ...550/1215 done, events so far=81231
+  ...600/1215 done, events so far=87646
+  ...650/1215 done, events so far=93047
+  ...700/1215 done, events so far=106340
+  ...750/1215 done, events so far=124057
+  ...800/1215 done, events so far=136623
+  ...850/1215 done, events so far=147840
+  ...900/1215 done, events so far=159087
+  ...950/1215 done, events so far=171665
+  ...1000/1215 done, events so far=206662
+  ...1050/1215 done, events so far=238705
+  ...1100/1215 done, events so far=285523
+  ...1150/1215 done, events so far=328145
+  ...1200/1215 done, events so far=360448
+
+=== saved 379180 events -> F:\股票量化测试\data\events\uplimit_events.parquet ===
+date1
+2021      3024
+2022     41994
+2023     27078
+2024     50543
+2025     71553
+2026    184988
+EXIT=0

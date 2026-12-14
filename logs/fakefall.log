@@ -1,0 +1,48 @@
+candidates=3352
+unique (stock,date) events: 3352, unique stocks: 1689
+login success!
+  ...200/3352, signals=9, fails=10
+  ...400/3352, signals=23, fails=23
+  ...600/3352, signals=47, fails=35
+  ...800/3352, signals=63, fails=61
+  ...1000/3352, signals=94, fails=84
+  ...1400/3352, signals=135, fails=153
+  ...1600/3352, signals=155, fails=184
+  ...1800/3352, signals=171, fails=217
+  ...2000/3352, signals=187, fails=262
+  ...2200/3352, signals=200, fails=299
+  ...2400/3352, signals=222, fails=342
+  ...2800/3352, signals=247, fails=449
+  ...3200/3352, signals=257, fails=560
+logout success!
+
+=== 假摔信号 263 -> F:\股票量化测试\data\events\fakefall_signals.parquet ===
+signal_date
+2022    61
+2023    61
+2024    50
+2025    57
+2026    34
+失败样本 596 条已归档 data/trash/fakefall_failed.json
+signals=263
+买入价命中: 0/263
+# 龙头假摔策略 · 回测报告
+
+- 生成时间: 2026-12-12 07:47
+
+## 策略漏斗
+
+- 权威首板事件: 45,418
+- 龙头前置过滤后: 3,352
+- 假摔确认信号: 263
+
+## 持有期指标
+| 持有天数 | 信号数 | 胜率 | 平均收益 | 中位收益 | 盈亏比 | 最差单笔 |
+|---|---|---|---|---|---|---|
+
+## 信号逐年分布
+
+> 买入=信号次日开盘；卖出=持有N日后收盘。数据：baostock 日线，不构成投资建议。
+
+saved: F:\股票量化测试\results\metrics.parquet, F:\股票量化测试\results\backtest_report.md
+EXIT=0
