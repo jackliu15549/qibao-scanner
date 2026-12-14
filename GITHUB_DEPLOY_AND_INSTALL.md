@@ -1,0 +1,119 @@
+# 起爆器：GitHub 云端部署 + 手机无线调试安装记录
+
+- 日期：2026-12-15
+- 项目目录：`F:\股票量化测试`
+- 安卓工程：`C:\Users\liuni\qibao_app`
+- GitHub 仓库：`https://github.com/jackliu15549/qibao-scanner`
+- 公网页面：`https://jackliu15549.github.io/qibao-scanner/`
+- 手机安装方式：adb over Wi-Fi（无线调试）
+
+## 一、最终效果
+
+| 项目 | 状态 | 证据 |
+|---|---|---|
+| GitHub 仓库 | 已创建并推送 | `main` 分支，本地已与 `origin/main` 同步 |
+| GitHub Actions | 已成功跑完全链路 | 最新一次 run `49356434352`，`conclusion=success` |
+| 每日定时 | 工作日北京时间 09:05 | cron `5 1 * * 1-5`，另支持手动触发 |
+| GitHub Pages | 已启用并构建完成 | `status=built`，Source = `gh-pages` / `/ (root)` |
+| 公网页面 | HTTP 200 | 页面大小 75,907 bytes，标题 `起爆器 · A股量化信号` |
+| 页面数据 | 2026-12-14 | 页面顶栏显示 `A股量化信号 · 2026-12-14`，内嵌 `DATA.date=2026-12-14`，9 只信号 |
+| APK 编译 | 成功 | `cmd //c build.bat` 退出码 0，`qibao_app.apk` 95,087 bytes |
+| APK 内置 URL | 已切换 | dex 中校验到 `https://jackliu15549.github.io/qibao-scanner/`，旧 WorkBuddy URL 已不存在 |
+| 手机安装 | 成功 | `adb install -r` 返回 `Success`，包名 `com.qibao`，版本 `2.0` |
+| 手机实机验证 | 通过 | 截图显示 2026-12-14、9 只信号，数据来自公网页面 |
+
+## 二、云端架构
+
+```text
+GitHub Actions（工作日 09:05 或手动触发）
+  ├─ fetch_stock_list_baostock.py   股票列表（baostock，无需 token）
+  ├─ fetch_daily_cloud.py           日线：腾讯 K 线接口，8 线程，首次 70 日 / 后续 10 日
+  ├─ qibao_scanner.py               起爆器扫描（RSI 过滤 + MACD 豁免 + 分级）
+  ├─ market_snapshot.py             指数、涨跌分布、涨幅榜快照
+  ├─ build_page.py                  注入数据到 index.html
+  └─ peaceiris/actions-gh-pages@v4  发布到 gh-pages 分支
+
+手机 App（WebView）
+  └─ 加载 https://jackliu15549.github.io/qibao-scanner/
+     ├─ 扫描结果：构建时写死在 HTML（每日更新）
+     ├─ K 线图：腾讯接口实时拉取
+     └─ 下拉刷新：重新加载页面
+```
+
+## 三、排查并修复的问题
+
+| # | 现象 | 根因 | 修复 |
+|---|---|---|---|
+| 1 | 首次 Actions 跑到 28 分钟被 30 分钟超时杀掉 | 3490 只股票串行拉取，太慢 | 改成 8 线程；工作流超时改 45 分钟 |
+| 2 | baostock 版云端拉取 `updated=0 skipped=3490` | GitHub Actions runner 上 baostock 历史行情查询返回 0 行（能登录但拿不到数据） | 日线改用腾讯 `web.ifzq.gtimg.cn` K 线接口 |
+| 3 | 日志出现大量 `sz..SH600` 请求失败 | baostock 股票列表代码格式生成错误：`.SH600000` 被拼成 `sz..SH600` | 修正 `ts_code` 生成，并在拉取脚本加 `normalize_code()` 兼容异常格式 |
+| 4 | scanner 报 `No objects to concatenate` | 上面两个问题导致 `data/daily` 没有任何 parquet | 数据源与代码格式修复后消失 |
+| 5 | market_snapshot 报 `KeyError: 'name'` | baostock 股票列名字段是 `code_name`，不是 `name` | 列表脚本补 `name` 别名；快照脚本兼容两种列名 |
+| 6 | 云端缺 `requests` | 快照脚本用了 requests，但 requirements 未列 | `requirements.txt` 补 `requests>=2.31.0` |
+| 7 | Pages 部署可能无写权限 | 默认 GITHUB_TOKEN 权限不足 | 工作流加 `permissions: contents: write` |
+| 8 | 部署指南与工作流不一致 | 指南写 `main:/deploy/qibao`，实际发布到 `gh-pages` 根 | 指南改为 `gh-pages` / `/ (root)` |
+
+## 四、手机无线调试安装过程
+
+```bash
+ADB="C:/Users/liuni/android-sdk/platform-tools/adb.exe"
+
+# 1. 发现局域网 adb 无线调试服务（手机需开启开发者选项 → 无线调试）
+"$ADB" mdns services
+# 输出：adb-e986f00e-B76Wly  _adb-tls-connect._tcp  192.168.1.4:38941
+
+# 2. 连接（另一个 39253 端口被拒绝，38941 可用）
+"$ADB" connect 192.168.1.4:38941
+"$ADB" devices -l
+# 192.168.1.4:38941  device product:odin model:2106118C device:odin
+
+# 3. 安装覆盖
+"$ADB" -s 192.168.1.4:38941 install -r "C:/Users/liuni/qibao_app/qibao_app.apk"
+# Success
+
+# 4. 校验与启动
+"$ADB" -s 192.168.1.4:38941 shell pm path com.qibao
+"$ADB" -s 192.168.1.4:38941 shell dumpsys package com.qibao | grep versionName
+"$ADB" -s 192.168.1.4:38941 shell monkey -p com.qibao -c android.intent.category.LAUNCHER 1
+
+# 5. 截图验证
+"$ADB" -s 192.168.1.4:38941 exec-out screencap -p > qibao_verify.png
+```
+
+实机截图证据：`C:\Users\liuni\WorkBuddy\Claw\qibao_verify_small.png`（已缩放便于查看）。
+截图可见：顶栏 `A股量化信号 · 2026-12-14`，`2026-12-14 收盘扫描完成`，`9 只个股触发起爆信号`，底部导航正常。
+
+## 五、App 代码改动
+
+文件：`C:\Users\liuni\qibao_app\app\src\main\java\com\qibao\MainActivity.java`
+
+```java
+private static final String ONLINE_URL =
+        "https://jackliu15549.github.io/qibao-scanner/";
+```
+
+并修正加载参数分隔符（新 URL 没有 query string）：
+
+```java
+webView.loadUrl(ONLINE_URL + "?t=" + System.currentTimeMillis());
+```
+
+## 六、日常使用
+
+- 数据每天自动更新：工作日 09:05（北京时间）由 GitHub Actions 拉取、扫描并发布到 Pages。
+- 手机打开 App 即可看到最新结果；下拉刷新会重新加载页面。
+- 手动重跑：GitHub 仓库 → Actions → Daily Qibao Scan → Run workflow。
+- 本地改动推送：
+  ```bash
+  cd F:\股票量化测试
+  git add .
+  git commit -m "your change"
+  git push origin main
+  ```
+- 本机 DNS 曾把 `github.com` 解析到不可达 IP；若再次出现推送超时，可换一个可用 GitHub 节点或检查网络。浏览器端已正常。
+
+## 七、备注
+
+- Git Credential Manager 的 GitHub OAuth 授权是本机推送代码所需，属于正常授权，凭据保存在本机，不写在项目里。
+- WorkBuddy 上已发布的页面仍可访问，但重新编译后的 APK 已指向 GitHub Pages；以后以 GitHub Pages 为准。
+- adb 无线连接使用动态端口，手机重启或关闭无线调试后端口会变，重新执行 `adb mdns services` 和 `adb connect IP:PORT` 即可。
