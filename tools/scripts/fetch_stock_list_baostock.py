@@ -21,6 +21,8 @@ df = pd.DataFrame(rows, columns=rs.fields)
 code = df["code"].astype(str)
 suffix = code.str[:3].map({"sh.": ".SH", "sz.": ".SZ"}).fillna("")
 df["ts_code"] = code.str[-6:] + suffix
+if "code_name" in df.columns and "name" not in df.columns:
+    df["name"] = df["code_name"]
 df["symbol"] = df["code"].str[-6:]
 df["is_main"] = df["code"].str.match(r"^(sh\.60|sz\.00)\d{4}$")
 
