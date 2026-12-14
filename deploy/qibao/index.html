@@ -620,6 +620,8 @@ function setNote(c,t){ var n=getNotes(); if(t&&t.trim()) n[c]=t.trim(); else del
   localStorage.setItem('qb_notes', JSON.stringify(n)); }
 function getPrefs(){ try{ return JSON.parse(localStorage.getItem('qb_prefs')||'{}'); }catch(e){ return {}; } }
 function setPref(k,v){ var p=getPrefs(); p[k]=v; localStorage.setItem('qb_prefs', JSON.stringify(p)); }
+function getAuto(){ var p=getPrefs(); return p.auto!==false; }
+function toggleAuto(){ var v=!getAuto(); setPref('auto',v); toast(v?'已开启自动刷新':'已关闭自动刷新'); render(); }
 function setFilter(v){ S.sf=v; setPref('sf',v); render(); }
 function setSort(v){ S.so=v; setPref('so',v); render(); }
 function exportLocal(){
@@ -747,12 +749,19 @@ function viewMe(){
   '<div class="sec"><div class="sec-t"><i></i>数据说明</div></div>'+
   '<div class="card">'+
     '<div style="font-size:11.5px;color:var(--tx2);line-height:1.85">'+
-      '· 股票池：沪深主板 3212 只，剔除 ST 与停牌<br>'+
-      '· 日线数据：本地 parquet，5 年历史，前复权<br>'+
+      '· 股票池：沪深主板约 '+POOL.length+' 只，剔除 ST 与停牌<br>'+
+      '· 日线数据：云端拉取最近 70 个自然日，前复权<br>'+
       '· 指标：MACD(12,26,9)、MA5/10/20、RSI6、量比<br>'+
       '· K 线与分时：腾讯行情接口实时获取<br>'+
       '· 扫描日期：'+DATA.date+'（收盘后自动更新）'+
     '</div>'+
+  '</div>'+
+
+  '<div class="sec"><div class="sec-t"><i></i>自动同步</div><div class="sec-a">每 15 分钟检查一次</div></div>'+
+  '<div class="card" style="display:flex;align-items:center;gap:12px">'+
+    '<div style="flex:1"><div style="font-size:13px;font-weight:650">自动刷新页面</div>'+
+    '<div style="font-size:11px;color:var(--tx3);margin-top:3px">开启后，App 在前台且停留非个股页时自动加载最新云端数据</div></div>'+
+    '<div class="btn" style="height:34px;padding:0 14px;font-size:12px" onclick="toggleAuto()">'+(getAuto()?'已开启':'已关闭')+'</div>'+
   '</div>'+
 
   '<div class="sec"><div class="sec-t"><i></i>本机数据</div><div class="sec-a">仅存本浏览器</div></div>'+
@@ -1204,6 +1213,11 @@ parsePrefs();
 parseHash();
 render();
 if(!location.hash) location.hash='#/home';
+setInterval(function(){
+  if(!getAuto() || document.hidden || S.page==='stock') return;
+  if(navigator.onLine===false) return;
+  refreshData();
+}, 15*60*1000);
 </script>
 </body>
 </html>
