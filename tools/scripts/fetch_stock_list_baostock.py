@@ -18,7 +18,9 @@ bs.logout()
 
 df = pd.DataFrame(rows, columns=rs.fields)
 # baostock code format: sh.600000 / sz.000001
-df["ts_code"] = df["code"].str.replace("sh.", ".SH", regex=False).str.replace("sz.", ".SZ", regex=False)
+code = df["code"].astype(str)
+suffix = code.str[:3].map({"sh.": ".SH", "sz.": ".SZ"}).fillna("")
+df["ts_code"] = code.str[-6:] + suffix
 df["symbol"] = df["code"].str[-6:]
 df["is_main"] = df["code"].str.match(r"^(sh\.60|sz\.00)\d{4}$")
 
