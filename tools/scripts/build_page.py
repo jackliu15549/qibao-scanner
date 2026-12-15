@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TPL = ROOT / "tools" / "scripts" / "page_template.html"
 SIG = ROOT / "results" / "qibao_scanner.json"
 MKT = ROOT / "results" / "market_snapshot.json"
+BASE = ROOT / "results" / "base.json"
 STOCK_LIST = ROOT / "data" / "meta" / "stock_list.parquet"
 OUT_WEB = ROOT / "deploy" / "qibao" / "index.html"
 OUT_APK = Path(r"C:\Users\liuni\qibao_app\app\src\main\assets\index.html")
@@ -19,8 +20,10 @@ def main():
     html = TPL.read_text(encoding="utf-8")
     sig = json.loads(SIG.read_text(encoding="utf-8"))
     mkt = json.loads(MKT.read_text(encoding="utf-8"))
+    base = json.loads(BASE.read_text(encoding="utf-8"))
     html = html.replace("__DATA_JSON__", json.dumps(sig, ensure_ascii=False, separators=(",", ":")))
     html = html.replace("__MARKET_JSON__", json.dumps(mkt, ensure_ascii=False, separators=(",", ":")))
+    html = html.replace("__BASE_JSON__", json.dumps(base, ensure_ascii=False, separators=(",", ":")))
 
     universe = []
     if STOCK_LIST.exists():
@@ -30,7 +33,8 @@ def main():
         if name_col:
             universe = [[str(c), str(n)] for c, n in zip(df[code_col], df[name_col]) if str(c).isdigit()]
     html = html.replace("__UNIVERSE_JSON__", json.dumps(universe, ensure_ascii=False, separators=(",", ":")))
-    if "__DATA_JSON__" in html or "__MARKET_JSON__" in html or "__UNIVERSE_JSON__" in html:
+    if ("__DATA_JSON__" in html or "__MARKET_JSON__" in html or
+            "__BASE_JSON__" in html or "__UNIVERSE_JSON__" in html):
         raise SystemExit("占位符替换失败")
 
     OUT_WEB.parent.mkdir(parents=True, exist_ok=True)

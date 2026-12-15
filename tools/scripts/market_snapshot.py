@@ -5,6 +5,7 @@
 """
 import json
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -46,7 +47,17 @@ def qq_index(code: str) -> dict:
 
 
 def index_trend(code: str, n: int = 40) -> list:
-    """取近 n 日收盘价做迷你走势图"""
+    """取近 n 日收盘价做迷你走势图（东财主源，腾讯备用）"""
+    try:
+        secid = ("1." if code.startswith("sh") else "0.") + code[2:]
+        u = ("https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=" + secid +
+             "&klt=101&fqt=0&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55,f56,f57"
+             f"&end=20500101&lmt={n}"
+             "&ut=fa5fd1943c7b386f172d6893dbfba10b")
+        ks = requests.get(u, timeout=10).json()["data"]["klines"]
+        return [float(x.split(",")[2]) for x in ks]
+    except Exception:  # noqa: BLE001
+        pass
     try:
         u = ("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=%s,day,,,%d,qfq" % (code, n))
         j = requests.get(u, timeout=10).json()
@@ -79,6 +90,10 @@ def main() -> None:
     panel = panel[pd.to_numeric(panel["isST"], errors="coerce").fillna(0) == 0]
     panel = panel[panel["code6"].str.match(r"^(00|60)\d{4}$")]
     panel = panel.sort_values(["code6", "date"]).reset_index(drop=True)
+    # 盘中执行时排除当日未收盘 K 线
+    bj_now = datetime.now(timezone(timedelta(hours=8)))
+    if bj_now.hour < 15:
+        panel = panel[panel["date"].dt.date < bj_now.date()]
 
     latest = panel["date"].max()
     day = panel[panel["date"] == latest].copy()

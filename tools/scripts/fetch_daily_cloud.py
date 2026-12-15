@@ -1,14 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Cloud fetch for GitHub Actions using Tencent's public K-line API.
+"""Cloud fetch for GitHub Actions using Eastmoney's public K-line API.
 
-- Stocks without a cached parquet file fetch the last 70 days (full enough for MACD/MA20).
-- Stocks with a cached parquet file fetch only the last 10 days (incremental).
+- 主数据源：东方财富 push2his 日线（前复权），同时返回交易所口径涨跌幅/换手率。
+- 腾讯接口在部分网络环境会触发 WAF，仅作为备用。
+- 成交量统一换算为"股"，与历史 baostock 数据一致；amount 单位为元。
 - Requests run in a small thread pool so the first run finishes in minutes.
-
-Note: baostock history queries return no rows from GitHub Actions runners,
-so daily bars come from web.ifzq.gtimg.cn (the same source used for live K-line)
-while the stock list still comes from baostock.
 """
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -49,22 +47,24 @@ def session():
 def fetch_one(bs_code):
     """bs_code looks like sh.600000 or sz.000001."""
     out = DAILY / f"ts_code={bs_code}.parquet"
-    count = 10 if out.exists() else 70
-    tcode = bs_code.replace(".", "")
-    url = ("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param="
-           f"{tcode},day,,,{count},qfq")
+    count = 10 if (out.exists() and os.environ.get("QB_FORCE_FULL") != "1") else 70
+    secid = ("1." if bs_code.startswith("sh.") else "0.") + bs_code.split(".")[1]
+    url = ("https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=" + secid +
+           "&klt=101&fqt=1&fields1=f1,f2,f3&"
+           "fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61"
+           f"&end=20500101&lmt={count}"
+           "&ut=fa5fd1943c7b386f172d6893dbfba10b")
 
     rows = None
-    for attempt in (1, 2):
+    for attempt in (1, 2, 3):
         try:
-            j = session().get(url, timeout=12).json()
-            node = j.get("data", {}).get(tcode, {})
-            src = node.get("qfqday") or node.get("day") or []
-            rows = [list(r) for r in src if len(r) >= 6]
+            j = session().get(url, timeout=15).json()
+            src = (j.get("data") or {}).get("klines") or []
+            rows = [line.split(",") for line in src if line]
             break
         except Exception:
-            if attempt == 1:
-                time.sleep(1.5)
+            if attempt < 3:
+                time.sleep(1.0 * attempt)
             else:
                 return ("error", bs_code, "request failed")
 
@@ -72,24 +72,28 @@ def fetch_one(bs_code):
         return ("skip", bs_code, "")
 
     recs = []
-    prev = None
     is_st = 1 if "ST" in STOCK_NAMES.get(bs_code, "").upper() else 0
     for r in rows:
-        date, op, close, high, low, vol = r[:6]
-        pre = prev if prev is not None else close
+        if len(r) < 9:
+            continue
         try:
-            pct = round((float(close) / float(pre) - 1) * 100, 2) if float(pre) else 0.0
+            date, op, close, high, low = r[0], float(r[1]), float(r[2]), float(r[3]), float(r[4])
+            vol_lots = float(r[5]) or 0.0
+            amount = float(r[6]) if r[6] else vol_lots * 100.0 * close
+            pct = float(r[8]) if r[8] else 0.0          # 交易所口径涨跌幅
+            turn = float(r[10]) if len(r) > 10 and r[10] else 0.0
+            pre = round(close / (1 + pct / 100.0), 2) if pct > -99 else close
         except Exception:
-            pct = 0.0
-        # Tencent kline volume is in lots (100 shares); amount in yuan.
-        amount = float(vol) * 100.0 * float(close)
-        recs.append([date, bs_code, float(op), float(high), float(low), float(close),
-                     float(pre), float(vol), amount, 3, 0.0, pct, 1, is_st])
-        prev = close
+            continue
+        recs.append([date, bs_code, op, high, low, close, pre,
+                     vol_lots * 100.0, amount, 3, turn, pct, 1, is_st])
+
+    if not recs:
+        return ("skip", bs_code, "")
 
     new_df = pd.DataFrame(recs, columns=FIELDS)
     new_df["date"] = pd.to_datetime(new_df["date"])
-    if out.exists():
+    if out.exists() and os.environ.get("QB_FORCE_FULL") != "1":
         try:
             old_df = pd.read_parquet(out)
             old_df = old_df[old_df["date"] < new_df["date"].min()]

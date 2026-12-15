@@ -188,7 +188,7 @@ body::before{
 .ctab.on::after{content:"";position:absolute;left:50%;transform:translateX(-50%);bottom:-1px;
   width:22px;height:2.5px;border-radius:2px;background:var(--up)}
 .chart-box{padding:6px 8px 2px;position:relative}
-.chart-box canvas{width:100%;display:block}
+.chart-box canvas{width:100%;height:330px;display:block}
 .ohlc{display:flex;gap:10px;flex-wrap:wrap;font-size:9.5px;color:var(--tx3);padding:0 12px 6px}
 .ohlc b{font-weight:600}
 .cond-list{margin:0 14px;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
@@ -261,6 +261,7 @@ body::before{
 /* ============ 数据 ============ */
 var DATA = __DATA_JSON__;
 var MARKET = __MARKET_JSON__;
+var BASE = __BASE_JSON__;
 
 /* ============ 工具 ============ */
 var $ = function(id){return document.getElementById(id)};
@@ -298,6 +299,155 @@ var POOL = [];
   (MARKET.limits||[]).forEach(add);
 })();
 
+/* ============ 实时行情层（盘中扫描 / 竞价 / 涨跌幅口径修正） ============
+   涨跌幅统一采用行情软件口径：最新价 ÷ 昨收（不复权）。
+   交易时段每 60 秒拉取腾讯实时行情，覆盖页面内的静态收盘数据。 */
+var LIVE = {};            // code6 -> 实时快照
+var IDX_LIVE = {};        // sh000001 等指数代码 -> 实时快照
+var LIVE_TS = '';         // 行情时间戳 YYYYMMDDHHMMSS
+var SCAN_LIVE = [];       // 盘中扫描结果
+var SCAN_NEAR = [];       // 候选观察（未完全满足条件）
+var SCAN_DONE = false;    // 是否已执行过盘中扫描（0 只也要如实显示）
+var SCAN_TIME = '';
+var AUCTION_RANK = [];    // 竞价涨幅榜
+var AUCTION_RANK_TS = '';
+var AUCTION_TRIED = false;
+var BASE_MAP = {};
+(BASE.stocks||[]).forEach(function(b){ BASE_MAP[b[0]]=b; });
+
+function bjParts(){
+  var d=new Date(Date.now()+8*3600*1000);
+  return {wd:d.getUTCDay(), h:d.getUTCHours(), m:d.getUTCMinutes(), s:d.getUTCSeconds(),
+          hm:String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0')};
+}
+function sess(){
+  var t=bjParts();
+  if(t.wd===0||t.wd===6) return 'closed';
+  var x=t.h*60+t.m;
+  if(x>=9*60+15 && x<9*60+25) return 'auction';   // 集合竞价
+  if(x>=9*60+25 && x<11*60+30) return 'open';
+  if(x>=13*60 && x<15*60) return 'open';
+  if(x>=11*60+30 && x<13*60) return 'lunch';
+  if(x>=9*60 && x<9*60+15) return 'pre';
+  return 'closed';
+}
+function liveActive(){ return ['auction','open','lunch'].indexOf(sess())>=0; }
+function lv(code){ return LIVE[code]||null; }
+function liveP(code, fallback){ var q=lv(code); return q && q.p>0 ? q.p : fallback; }
+function livePct(code, fallback){ var q=lv(code); return q && isFinite(q.pct) ? q.pct : fallback; }
+function liveStr(){
+  if(!LIVE_TS || LIVE_TS.length<14) return '';
+  return LIVE_TS.slice(8,10)+':'+LIVE_TS.slice(10,12)+':'+LIVE_TS.slice(12,14);
+}
+function qKey(code){ return (String(code).charAt(0)==='6'?'sh':'sz')+code; }
+
+function parseQQ(line){
+  var m=line.match(/v_([a-z]{2}\d{6})="(.*)"/);
+  if(!m) return null;
+  var f=m[2].split('~');
+  if(f.length<40) return null;
+  var num=function(i){ var v=parseFloat(f[i]); return isFinite(v)?v:0; };
+  return {full:m[1], code:m[1].slice(2), name:f[1], p:num(3), pre:num(4), op:num(5),
+          vol:num(36), amt:num(37), turn:num(38), time:f[30]||'',
+          chg:num(31), pct:num(32), hi:num(33), lo:num(34), vr:num(49), avg:num(51)};
+}
+function fetchQuotes(codes, done){
+  var keys=[], seen={};
+  codes.forEach(function(c){ c=String(c);
+    var k=(c.length===8 && /^(sh|sz)\d{6}$/.test(c)) ? c : (c.length===6?qKey(c):'');
+    if(k && !seen[k]){ seen[k]=1; keys.push(k); } });
+  if(!keys.length){ done&&done(); return; }
+  var chunks=[];
+  for(var i=0;i<keys.length;i+=50) chunks.push(keys.slice(i,i+50));
+  var got=0;
+  chunks.forEach(function(part){
+    fetch('https://qt.gtimg.cn/q='+part.join(','), {cache:'no-store'})
+      .then(function(r){ return r.arrayBuffer(); })
+      .then(function(buf){
+        var txt='';
+        try{ txt=new TextDecoder('gbk').decode(buf); }
+        catch(e){ txt=new TextDecoder().decode(buf); }
+        txt.split(';').forEach(function(line){
+          var q=parseQQ(line);
+          if(q && q.p>0){
+            LIVE[q.code]=q; IDX_LIVE[q.full]=q; LIVE_TS=q.time||LIVE_TS;
+          }
+        });
+      })
+      .catch(function(){})
+      .then(function(){ got++; if(got===chunks.length) done&&done(); });
+  });
+}
+function staticOK(b){
+  return b[4]>0 && b[5]>0 && b[4]>b[5] &&       // MACD 水上
+         b[6]>b[7] && b[7]>b[8] && b[8]>b[9] &&  // 红柱递增
+         b[15]>=1 && b[16]<=1;                    // 涨停痕迹 / 阴线
+}
+function watchCodes(){
+  try{ return JSON.parse(localStorage.getItem('qb_watch')||'[]'); }catch(e){ return []; }
+}
+function liveCodes(){
+  var a=[];
+  (BASE.stocks||[]).forEach(function(b){ if(staticOK(b)) a.push(b[0]); });
+  STOCKS.forEach(function(s){ a.push(s.code); });
+  (MARKET.gainers||[]).concat(MARKET.volr||[], MARKET.limits||[]).forEach(function(x){ a.push(x.code); });
+  a=a.concat(watchCodes());
+  if(S.dcode) a.push(S.dcode);
+  (MARKET.indices||[]).forEach(function(x){ a.push(x.code); });
+  return a;
+}
+function refreshLive(done){
+  fetchQuotes(liveCodes(), function(){ done&&done(); });
+}
+function jsonp(url, cb, fail){
+  var name='qbjsonp'+Date.now()+Math.floor(Math.random()*10000);
+  var done=false;
+  var timer=setTimeout(function(){
+    if(done) return;
+    done=true; fail&&fail();
+    try{ delete window[name]; }catch(e){}
+  }, 6000);
+  window[name]=function(j){
+    if(done) return;
+    done=true; clearTimeout(timer);
+    try{ cb(j); }finally{ try{ delete window[name]; }catch(e){} }
+  };
+  var s=document.createElement('script');
+  s.src=url+(url.indexOf('?')>=0?'&':'?')+'cb='+name;
+  s.onerror=function(){
+    if(done) return;
+    done=true; clearTimeout(timer); fail&&fail();
+    try{ delete window[name]; }catch(e){}
+  };
+  document.head.appendChild(s);
+}
+function fetchAuctionRank(done){
+  var u='https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=20&po=1&fid=f3'+
+        '&fs=m%3A0%2Bt%3A6%2Cm%3A1%2Bt%3A2&fields=f12,f14,f2,f3,f4,f5,f6,f17,f18'+
+        '&ut=fa5fd1943c7b386f172d6893dbfba10b';
+  jsonp(u, function(j){
+    var d=j&&j.data&&j.data.diff; if(!d){ failAuction(); return; }
+    var arr=Object.keys(d).map(function(k){ return d[k]; });
+    AUCTION_RANK=arr.map(function(x){
+      var pre=(x.f18||0)/100, op=(x.f17||0)/100;
+      return {code:x.f12, name:x.f14, p:(x.f2||0)/100,
+              pct:pre>0?(op-pre)/pre*100:0, pctNow:(x.f3||0)/100,
+              amt:(x.f6||0)/1e8, vol:(x.f5||0)};
+    });
+    AUCTION_RANK_TS=bjParts().hm;
+    done&&done();
+  }, function(){ failAuction(); done&&done(); });
+}
+function failAuction(){
+  var a=[];
+  Object.keys(LIVE).forEach(function(c){
+    var q=LIVE[c]; if(q.pre>0 && q.op>0 && q.p>0)
+      a.push({code:c,name:q.name,p:q.p,pct:(q.op-q.pre)/q.pre*100,pctNow:q.pct,amt:q.amt/1e4,vol:q.vol});
+  });
+  a.sort(function(x,y){ return y.pct-x.pct; });
+  AUCTION_RANK=a.slice(0,20); AUCTION_RANK_TS=bjParts().hm;
+}
+
 /* ============ 图标 ============ */
 var ICO = {
   home:'<path d="M3 10.2 12 3l9 7.2V21a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
@@ -324,7 +474,7 @@ function parseHash(){
   var p = h.split('/');
   if(p[0]==='stock' && p[1]){ S.page='stock'; S.dcode=p[1]; if(p[2]) S.ch=p[2]; }
   else if(p[0]==='search'){ S.page='home'; S.wantSearch=1; }
-  else S.page = ['home','market','signals','watch','me'].indexOf(p[0])>=0 ? p[0] : 'home';
+  else S.page = ['home','market','signals','watch','me','live','auction'].indexOf(p[0])>=0 ? p[0] : 'home';
 }
 function nav(p){ location.hash = '#/'+p; }
 function openStock(code){ location.hash = '#/stock/'+code; }
@@ -345,8 +495,11 @@ function renderTopbar(){
   $('topbar').innerHTML =
     '<div class="brand">'+
       '<div class="brand-ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="#fff"><path d="M12 2c3.5 3 5 6 5 9 0 1.2-.3 2.3-.8 3.2l2.6 2.6-1.4 1.4-2.2-2.2A6.9 6.9 0 0 1 12 17a6.9 6.9 0 0 1-3.2-.8l-2.2 2.2-1.4-1.4 2.6-2.6A8.2 8.2 0 0 1 7 11c0-3 1.5-6 5-9zm0 4.2c-1.6 1.6-2.2 3.1-2.2 5.3 0 1.2.4 2.2 1.1 3h2.2c.7-.8 1.1-1.8 1.1-3 0-2.2-.6-3.7-2.2-5.3z"/></svg></div>'+
-      '<div class="brand-txt"><b>起爆器</b><span>A股量化信号 · '+(DATA.date||'')+
-        (dataAgeDays()>2?' · 数据滞后'+dataAgeDays()+'天':'')+'</span></div>'+
+      '<div class="brand-txt"><b>起爆器</b><span>'+
+        (liveActive()? '<b style="color:var(--up)">●盘中</b> '+(liveStr()||bjParts().hm)
+                     : 'A股量化信号 · '+(DATA.date||'')+
+                       (dataAgeDays()>2?' · 数据滞后'+dataAgeDays()+'天':''))+
+        '</span></div>'+
     '</div>'+
     '<div class="tb-right">'+
       '<div class="tb-btn" onclick="openSearch()">'+svg('search')+'</div>'+
@@ -355,7 +508,7 @@ function renderTopbar(){
 }
 
 /* ============ 底部导航 ============ */
-var TABS=[['home','首页','home'],['market','行情','chart'],['signals','信号','signal'],['watch','自选','star'],['me','我的','user']];
+var TABS=[['home','首页','home'],['live','盘中','bolt'],['market','行情','chart'],['signals','信号','signal'],['watch','自选','star'],['me','我的','user']];
 function renderTabbar(){
   $('tabbar').innerHTML = TABS.map(function(t){
     return '<div class="tab'+(S.page===t[0]?' on':'')+'" onclick="nav(\''+t[0]+'\')">'+svg(t[2])+'<span>'+t[1]+'</span></div>';
@@ -410,21 +563,25 @@ function viewHome(){
     '</div>';
   }).join('');
 
-  var sN=STOCKS.length, sS=STOCKS.filter(function(s){return s.rank==='S'}).length;
-  var sA=STOCKS.filter(function(s){return s.rank==='A'}).length;
+  var showLive = SCAN_DONE;
+  var src = showLive?SCAN_LIVE:STOCKS;
+  var sN=src.length, sS=src.filter(function(s){return s.rank==='S'}).length;
+  var sA=src.filter(function(s){return s.rank==='A'}).length;
   var sB=sN-sS-sA;
   var b = MARKET.breadth||{};
 
-  var list = STOCKS.slice().sort(function(a,b){return b.macd-a.macd}).slice(0,5);
+  var list = src.slice().sort(function(x,y){
+    return (y.macd||0)-(x.macd||0);
+  }).slice(0,5);
 
   var fns = [
-    ['signals','bolt','#FF5A4E','起爆信号'],
-    ['market','fire','#FF8A3D','涨停池'],
-    ['market','volume','#4C8DFF','量比榜'],
+    ['live','bolt','#FF5A4E','盘中扫描'],
+    ['auction','fire','#FF8A3D','集合竞价'],
+    ['signals','chart','#12CB86','起爆信号'],
+    ['market','volume','#4C8DFF','行情榜单'],
     ['watch','star','#FFB43B','我的自选'],
-    ['signals','chart','#12CB86','涨幅榜'],
-    ['me','book','#9B7BFF','模型说明'],
     ['#hist','grid','#2DD4BF','涨跌分布'],
+    ['me','book','#9B7BFF','模型说明'],
     ['#about','book','#8B96AB','使用帮助']
   ];
 
@@ -432,9 +589,11 @@ function viewHome(){
   '<div class="idx-scroll">'+idx+'</div>'+
 
   '<div class="hero">'+
-    '<div class="hero-h"><div class="t"><i class="live"></i>'+DATA.date+' 收盘扫描完成</div>'+
+    '<div class="hero-h"><div class="t"><i class="live"></i>'+
+      (showLive? '盘中实时扫描 · '+(SCAN_TIME?SCAN_TIME.slice(8,10)+':'+SCAN_TIME.slice(10,12):bjParts().hm)
+               : DATA.date+' 收盘扫描完成')+'</div>'+
       '<div style="font-size:10px;color:var(--tx3)">S/A/B 三档</div></div>'+
-    '<div class="hero-n num">'+sN+'<span>只个股触发起爆信号</span></div>'+
+    '<div class="hero-n num">'+sN+'<span>只个股触发'+(showLive?'盘中':'收盘')+'起爆信号</span></div>'+
     '<div class="hero-row">'+
       '<div class="hero-chip"><div><div class="k">S级 · 涨停封板</div><div class="v num up">'+sS+'</div></div></div>'+
       '<div class="hero-chip"><div><div class="k">A级 · 强势加速</div><div class="v num" style="color:var(--gold)">'+sA+'</div></div></div>'+
@@ -450,8 +609,8 @@ function viewHome(){
     }).join('')+
   '</div>'+
 
-  '<div class="sec"><div class="sec-t"><i></i>今日起爆信号</div>'+
-    '<div class="sec-a" onclick="nav(\'signals\')">全部 '+sN+' 只 '+svg('arrow')+'</div></div>'+
+  '<div class="sec"><div class="sec-t"><i></i>'+(showLive?'盘中实时信号':'今日起爆信号')+'</div>'+
+    '<div class="sec-a" onclick="nav(\''+(showLive?'live':'signals')+'\')">全部 '+sN+' 只 '+svg('arrow')+'</div></div>'+
   '<div class="rows">'+list.map(function(s){return rowSignal(s)}).join('')+'</div>'+
 
   '<div class="sec"><div class="sec-t"><i></i>市场温度</div>'+
@@ -492,28 +651,31 @@ function viewHome(){
 
 /* 信号行（紧凑） */
 function rowSignal(s){
-  var order={S:0,A:1,B:2};
+  var p=liveP(s.code,s.close), pct=livePct(s.code,s.pct), q=lv(s.code);
   return '<div class="row" onclick="openStock(\''+s.code+'\')">'+
     '<div class="row-l">'+
-      '<div class="row-nm">'+s.name+'<span class="badge '+s.rank+'">'+s.rank+'</span></div>'+
-      '<div class="row-cd">'+s.code+' · MACD柱 '+n2(s.macd,2)+' · 量比 '+n2(s.volR,1)+'</div>'+
+      '<div class="row-nm">'+s.name+'<span class="badge '+s.rank+'">'+s.rank+'</span>'+
+        (q?'<span class="mt" style="color:var(--up)">实时</span>':'')+'</div>'+
+      '<div class="row-cd">'+s.code+' · MACD柱 '+n2(s.macd,2)+' · 量比 '+n2(q&&q.vr?q.vr:s.volR,1)+'</div>'+
     '</div>'+
     '<div class="row-mid">'+
-      '<div class="row-price num '+cls(s.pct)+'">'+n2(s.close)+'</div>'+
-      '<div class="row-pct num '+cls(s.pct)+'">'+pc(s.pct)+'%</div>'+
+      '<div class="row-price num '+cls(pct)+'">'+n2(p)+'</div>'+
+      '<div class="row-pct num '+cls(pct)+'">'+pc(pct)+'%</div>'+
     '</div>'+
   '</div>';
 }
 function rowMarket(g,i){
+  var p=liveP(g.code,g.close), pct=livePct(g.code,g.pct), q=lv(g.code);
   return '<div class="row" onclick="openStock(\''+g.code+'\')">'+
     '<div style="width:18px;font-size:11px;color:'+(i<3?'var(--up)':'var(--tx3)')+';font-weight:700">'+(i+1)+'</div>'+
     '<div class="row-l">'+
-      '<div class="row-nm">'+g.name+'</div>'+
-      '<div class="row-cd">'+g.code+' · 换手 '+n2(g.turn)+'% · 额 '+n2(g.amount,1)+'亿</div>'+
+      '<div class="row-nm">'+g.name+(q?'<span class="mt" style="color:var(--up)">实时</span>':'')+'</div>'+
+      '<div class="row-cd">'+g.code+' · 换手 '+n2(q&&q.turn?q.turn:g.turn)+'% · 额 '+
+        n2(q&&q.amt?q.amt/1e4:g.amount,1)+'亿</div>'+
     '</div>'+
     '<div class="row-mid">'+
-      '<div class="row-price num '+cls(g.pct)+'">'+n2(g.close)+'</div>'+
-      '<div class="row-pct num '+cls(g.pct)+'">'+pc(g.pct)+'%</div>'+
+      '<div class="row-price num '+cls(pct)+'">'+n2(p)+'</div>'+
+      '<div class="row-pct num '+cls(pct)+'">'+pc(pct)+'%</div>'+
     '</div>'+
   '</div>';
 }
@@ -522,11 +684,12 @@ function rowMarket(g,i){
 function viewMarket(){
   var b = MARKET.breadth||{};
   var igrid = (MARKET.indices||[]).slice(0,4).map(function(x,i){
-    var col = x.pct>0?'#FF4B4B':(x.pct<0?'#12CB86':'#8B96AB');
+    var q=IDX_LIVE[x.code]||{p:x.close,pct:x.pct,chg:x.chg};
+    var col = q.pct>0?'#FF4B4B':(q.pct<0?'#12CB86':'#8B96AB');
     return '<div class="ic" onclick="openIndex(\''+x.code+'\')">'+
-      '<div class="n">'+x.label+'</div>'+
-      '<div class="v num '+cls(x.pct)+'">'+n2(x.close)+'</div>'+
-      '<div class="c num '+cls(x.pct)+'">'+pc(x.chg)+'  '+pc(x.pct)+'%</div>'+
+      '<div class="n">'+x.label+(liveActive()?' <span style="color:var(--up)">●</span>':'')+'</div>'+
+      '<div class="v num '+cls(q.pct)+'">'+n2(q.p)+'</div>'+
+      '<div class="c num '+cls(q.pct)+'">'+pc(q.chg)+'  '+pc(q.pct)+'%</div>'+
       sparkline(x.trend,58,24,col)+
     '</div>';
   }).join('');
@@ -543,10 +706,19 @@ function viewMarket(){
   }).join('');
 
   var tab = S.mt||'gainers';
-  var tabs=[['gainers','涨幅榜'],['volr','量比榜'],['limits','涨停池']];
-  var data = tab==='gainers'?(MARKET.gainers||[]):(tab==='volr'?(MARKET.volr||[]):(MARKET.limits||[]));
+  var tabs=[['gainers','涨幅榜'],['volr','量比榜'],['limits','涨停池'],['auction','竞价榜']];
+  var data = tab==='gainers'?(MARKET.gainers||[]):(tab==='volr'?(MARKET.volr||[]):
+             (tab==='limits'?(MARKET.limits||[]):AUCTION_RANK));
 
   var listHtml = data.map(function(g,i){
+    if(tab==='auction'){
+      return '<div class="row" onclick="openStock(\''+g.code+'\')">'+
+        '<div style="width:18px;font-size:11px;color:'+(i<3?'var(--up)':'var(--tx3)')+';font-weight:700">'+(i+1)+'</div>'+
+        '<div class="row-l"><div class="row-nm">'+g.name+'</div>'+
+          '<div class="row-cd">'+g.code+' · 现价 '+n2(g.p)+'</div></div>'+
+        '<div class="row-mid"><div class="row-price num '+cls(g.pct)+'">'+pc(g.pct)+'%</div>'+
+          '<div class="row-pct num '+cls(g.pctNow)+'">现 '+pc(g.pctNow)+'%</div></div></div>';
+    }
     if(tab==='limits'){
       return '<div class="row" onclick="openStock(\''+g.code+'\')">'+
         '<div style="width:18px;font-size:11px;color:var(--up);font-weight:700">'+(i+1)+'</div>'+
@@ -567,7 +739,8 @@ function viewMarket(){
   }).join('');
 
   return igrid?
-  '<div class="sec"><div class="sec-t"><i></i>指数行情</div><div class="sec-a">'+MARKET.date+' 收盘</div></div>'+
+  '<div class="sec"><div class="sec-t"><i></i>指数行情</div><div class="sec-a">'+
+    (liveActive()?'实时 '+liveStr()||bjParts().hm:MARKET.date+' 收盘')+'</div></div>'+
   '<div class="igrid">'+igrid+'</div>'+
 
   '<div class="sec"><div class="sec-t"><i></i>涨跌分布</div>'+
@@ -586,10 +759,141 @@ function viewMarket(){
   '</div>'+
 
   '<div class="chips">'+tabs.map(function(t){
-    return '<div class="chip'+(tab===t[0]?' on':'')+'" onclick="S.mt=\''+t[0]+'\';render()">'+t[1]+'</div>';
+    return '<div class="chip'+(tab===t[0]?' on':'')+'" onclick="setMktTab(\''+t[0]+'\')">'+t[1]+'</div>';
   }).join('')+'</div>'+
   '<div class="rows">'+listHtml+'</div>'+
   '<div style="height:12px"></div>' : '<div class="empty">暂无行情数据</div>';
+}
+
+function setMktTab(t){
+  S.mt=t;
+  if(t==='auction' && !AUCTION_RANK.length) loadAuctionRank();
+  render();
+}
+
+/* ============ 盘中扫描页 ============ */
+function viewLive(){
+  var st=sess(), running=(st==='open'||st==='auction'||st==='lunch');
+  var head='<div class="card" style="margin-top:14px;background:linear-gradient(150deg,#2A1116,#121A2A);border-color:rgba(255,75,75,.28)">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center">'+
+      '<div style="font-size:13px;font-weight:750"><i class="live" style="display:inline-block;margin-right:7px"></i>盘中实时扫描</div>'+
+      '<div style="font-size:10.5px;color:var(--tx3)">'+
+        (running?'交易时段 · '+(liveStr()||bjParts().hm):'非交易时段 · 显示最近一次结果')+'</div>'+
+    '</div>'+
+    '<div style="font-size:11px;color:var(--tx2);line-height:1.75;margin-top:9px">'+
+      '静态条件（MACD水上/红柱递增/近20日涨停/阴线数）取 '+BASE.date+' 收盘基准，'+
+      '量比、均线、近高、阳线用实时行情判定，每 60 秒自动刷新。</div>'+
+    '<div style="display:flex;gap:8px;margin-top:11px">'+
+      '<div class="btn primary" style="height:36px;font-size:12px" onclick="runLiveScan()">立即扫描</div>'+
+      '<div class="btn" style="height:36px;font-size:12px" onclick="refreshLive(function(){runLiveScan()})">刷新行情</div>'+
+    '</div></div>';
+
+  if(!SCAN_LIVE.length){
+    if(SCAN_NEAR.length)
+      return head+
+        '<div class="sec"><div class="sec-t"><i></i>候选观察 · 未完全满足条件</div>'+
+          '<div class="sec-a">'+liveStr()+'</div></div>'+
+        '<div class="rows">'+SCAN_NEAR.map(function(s){
+          return '<div class="row" onclick="openStock(\''+s.code+'\')">'+
+            '<div class="row-l"><div class="row-nm">'+s.name+'</div>'+
+              '<div class="row-cd">'+s.code+' · 差 '+s.miss+' · 量比 '+n2(s.volR,1)+'</div></div>'+
+            '<div class="row-mid"><div class="row-price num '+cls(s.pct)+'">'+n2(s.p)+'</div>'+
+              '<div class="row-pct num" style="color:var(--gold)">满足 '+s.pass+'/4</div></div></div>';
+        }).join('')+'</div>'+
+        '<div style="padding:14px 18px 20px;font-size:10px;color:var(--tx3)">'+
+          '本次扫描无个股满足全部 4 项盘中条件，以上为最接近的候选。</div>';
+    return head+'<div class="empty">'+(SCAN_DONE
+      ? '本次盘中扫描未发现符合条件个股<br><span style="font-size:10px">扫描时间 '+liveStr()+'</span>'
+      : '尚无盘中扫描结果，点「立即扫描」开始')+'</div>';
+  }
+  var f=S.lf||'ALL';
+  var arr=SCAN_LIVE.filter(function(s){ return f==='ALL'||s.rank===f; });
+  var fs=[['ALL','全部 '+SCAN_LIVE.length],['S','S '+(SCAN_LIVE.filter(function(s){return s.rank==='S'}).length)],
+          ['A','A '+(SCAN_LIVE.filter(function(s){return s.rank==='A'}).length)],
+          ['B','B '+(SCAN_LIVE.filter(function(s){return s.rank==='B'}).length)]];
+  return head+
+    '<div class="chips">'+fs.map(function(x){
+      return '<div class="chip'+(f===x[0]?' on':'')+'" onclick="S.lf=\''+x[0]+'\';render()">'+x[1]+'</div>';
+    }).join('')+'</div>'+
+    '<div class="rows">'+arr.map(function(s){ return rowSignal(s); }).join('')+'</div>'+
+    '<div style="padding:14px 18px 20px;font-size:10px;color:var(--tx3);line-height:1.8">'+
+      '扫描时间：'+(SCAN_TIME?SCAN_TIME.slice(0,4)+'-'+SCAN_TIME.slice(4,6)+'-'+SCAN_TIME.slice(6,8)+' '+
+        SCAN_TIME.slice(8,10)+':'+SCAN_TIME.slice(10,12)+':'+SCAN_TIME.slice(12,14):'--')+
+      '<br>行情来源：腾讯实时接口；涨跌幅=最新价/昨收（不复权），与行情软件一致。</div>';
+}
+function runLiveScan(skipFetch){
+  if(!BASE.stocks||!BASE.stocks.length){ toast('基准数据未就绪'); return; }
+  var cands=BASE.stocks.filter(staticOK).map(function(b){ return b[0]; });
+  if(!cands.length){ toast('基准池为空'); return; }
+  toast('盘中扫描中… 候选 '+cands.length+' 只');
+  var scan=function(){
+    var out=[], near=[];
+    cands.forEach(function(c){
+      var q=LIVE[c], b=BASE_MAP[c];
+      if(!q || q.p<=0 || !b || q.op<=0) return;
+      var vr=q.vr>0?q.vr:0;
+      var ma5live=(b[19]+b[20]+b[21]+b[22]+q.p)/5;
+      var hip=q.p/b[14]*100;
+      var conds=[['量比',vr>=1.5],['阳线',q.p>q.op],['近高',hip>=85],
+                 ['均线',ma5live>b[10]&&b[10]>b[11]&&b[11]>b[12]]];
+      var pass=conds.filter(function(x){return x[1]}).length;
+      if(b[17]>95 && b[9]<2.5) pass-=1;             // 超买过滤
+      if(pass<4){
+        if(pass>=2) near.push({code:c,name:b[1],p:q.p,pct:q.pct,pass:pass,
+          miss:conds.filter(function(x){return !x[1]}).map(function(x){return x[0]}).join('/'),
+          macd:b[9],volR:Math.round(vr*100)/100});
+        return;
+      }
+      var rank=(b[9]>=2.5 || (b[9]>=2 && vr>=2 && b[17]<90 && hip<100)) ? 'S'
+               : ((b[9]>=2 || vr>=2) ? 'A' : 'B');
+      if(vr>2.5 && b[17]>90 && b[9]<2){ rank=rank==='S'?'A':'B'; }
+      out.push({code:c, name:b[1], rank:rank, macd:b[9], dif:b[4], dea:b[5],
+                rsi:b[17], lim:b[15], down:b[16], hiPct:Math.round(hip*10)/10,
+                volR:Math.round(vr*100)/100, close:q.p, pct:q.pct, p:q.p});
+    });
+    out.sort(function(x,y){ return (y.macd-x.macd)||(y.volR-x.volR); });
+    near.sort(function(x,y){ return (y.pass-x.pass)||(y.macd-x.macd); });
+    SCAN_LIVE=out; SCAN_NEAR=near.slice(0,10);
+    SCAN_TIME=LIVE_TS; SCAN_DONE=true;
+    if(S.page==='live'||S.page==='home') render();
+    toast('扫描完成：'+out.length+' 只个股触发盘中信号');
+  };
+  if(skipFetch) scan(); else refreshLive(scan);
+}
+
+/* ============ 集合竞价页 ============ */
+function viewAuction(){
+  var st=sess();
+  var stTxt = st==='auction' ? '竞价进行中 09:15 - 09:25'
+            : (st==='pre' ? '竞价尚未开始（09:15 开始）'
+            : (['open','lunch','closed'].indexOf(st)>=0 ? '今日竞价已结束 · 展示开盘竞价结果' : '非交易日'));
+  var head='<div class="card" style="margin-top:14px;background:linear-gradient(150deg,#251A12,#121A2A);border-color:rgba(255,180,59,.25)">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center">'+
+      '<div style="font-size:13px;font-weight:750">集合竞价</div>'+
+      '<div style="font-size:10.5px;color:var(--gold)">'+stTxt+'</div></div>'+
+    '<div style="font-size:11px;color:var(--tx2);line-height:1.75;margin-top:9px">'+
+      '竞价涨幅 = 开盘价 ÷ 昨收 − 1（开盘价即 09:25 集合竞价撮合价，不复权口径）。点个股可查看 09:15-09:25 虚拟撮合曲线与竞价量。</div>'+
+    '<div class="btn" style="height:34px;font-size:12px;margin-top:11px;width:100%" onclick="loadAuctionRank()">刷新竞价榜</div></div>';
+  if(!AUCTION_RANK.length){
+    if(!AUCTION_TRIED) loadAuctionRank();
+    return head+'<div class="empty">'+(AUCTION_TRIED?'暂无竞价数据，点上方按钮重试':'竞价数据加载中…')+'</div>';
+  }
+  return head+
+    '<div class="sec"><div class="sec-t"><i></i>竞价涨幅榜 TOP20</div>'+
+      '<div class="sec-a">'+(AUCTION_RANK_TS||bjParts().hm)+'</div></div>'+
+    '<div class="rows">'+AUCTION_RANK.map(function(g,i){
+      return '<div class="row" onclick="openStock(\''+g.code+'\')">'+
+        '<div style="width:18px;font-size:11px;color:'+(i<3?'var(--up)':'var(--tx3)')+';font-weight:700">'+(i+1)+'</div>'+
+        '<div class="row-l"><div class="row-nm">'+g.name+'</div>'+
+          '<div class="row-cd">'+g.code+' · 现价 '+n2(g.p)+' · 额 '+n2(g.amt,2)+'亿</div></div>'+
+        '<div class="row-mid"><div class="row-price num '+cls(g.pct)+'">'+pc(g.pct)+'%</div>'+
+          '<div class="row-pct num '+cls(g.pctNow)+'">现 '+pc(g.pctNow)+'%</div></div></div>';
+    }).join('')+'</div>'+
+    '<div style="padding:14px 18px 20px;font-size:10px;color:var(--tx3)">竞价榜来源：东方财富行情接口；个股竞价曲线来自逐笔虚拟撮合数据。</div>';
+}
+function loadAuctionRank(){
+  AUCTION_TRIED=true;
+  fetchAuctionRank(function(){ if(S.page==='auction') render(); });
 }
 
 /* ============ 信号页 ============ */
@@ -747,8 +1051,8 @@ function viewMe(){
   return '<div class="card" style="margin-top:14px;display:flex;align-items:center;gap:13px">'+
     '<div class="brand-ico" style="width:46px;height:46px;border-radius:14px">'+
       '<svg width="24" height="24" viewBox="0 0 24 24" fill="#fff"><path d="M12 2c3.5 3 5 6 5 9 0 1.2-.3 2.3-.8 3.2l2.6 2.6-1.4 1.4-2.2-2.2A6.9 6.9 0 0 1 12 17a6.9 6.9 0 0 1-3.2-.8l-2.2 2.2-1.4-1.4 2.6-2.6A8.2 8.2 0 0 1 7 11c0-3 1.5-6 5-9z"/></svg></div>'+
-    '<div style="flex:1"><div style="font-size:16px;font-weight:750">起爆器 v2.0</div>'+
-    '<div style="font-size:11px;color:var(--tx3);margin-top:3px">MACD 水上起爆 · 9 条件共振模型</div></div>'+
+    '<div style="flex:1"><div style="font-size:16px;font-weight:750">起爆器 v3.1</div>'+
+    '<div style="font-size:11px;color:var(--tx3);margin-top:3px">盘中扫描 · 集合竞价 · 9 条件共振模型</div></div>'+
     '<div style="font-size:10px;color:var(--tx3);text-align:right">数据<br>'+DATA.date+'</div>'+
   '</div>'+
 
@@ -775,10 +1079,11 @@ function viewMe(){
   '<div class="card">'+
     '<div style="font-size:11.5px;color:var(--tx2);line-height:1.85">'+
       '· 股票池：沪深主板约 '+POOL.length+' 只，剔除 ST 与停牌<br>'+
-      '· 日线数据：云端拉取最近 70 个自然日，前复权<br>'+
-      '· 指标：MACD(12,26,9)、MA5/10/20、RSI6、量比<br>'+
-      '· K 线与分时：腾讯行情接口实时获取<br>'+
-      '· 扫描日期：'+DATA.date+'（收盘后自动更新）'+
+      '· 静态基准：'+BASE.date+' 收盘指标（MACD/均线/涨停/阴线）<br>'+
+      '· 盘中扫描：每 60 秒取实时行情，判定量比/均线/近高/阳线<br>'+
+      '· 涨跌幅口径：最新价 ÷ 昨收（不复权），与行情软件一致<br>'+
+      '· 集合竞价：09:15-09:25 逐笔虚拟撮合曲线 + 09:25 竞价量<br>'+
+      '· 收盘信号扫描日：'+DATA.date+'（收盘后自动更新）'+
     '</div>'+
   '</div>'+
 
@@ -819,21 +1124,26 @@ function viewStock(){
   var code=S.dcode;
   var s=SIG_MAP[code];
   var nm = s? s.name : ((POOL.filter(function(p){return p.code===code})[0]||{}).name||code);
-  var price = s? s.close : null, pct = s? s.pct : null;
+  var q=lv(code);
+  var price = q&&q.p>0? q.p : (s? s.close : null);
+  var pct = q&&isFinite(q.pct)? q.pct : (s? s.pct : null);
 
   return '<div class="d-head">'+
-    '<div class="d-nm"><b>'+nm+'</b><span>'+code+'</span>'+(s?'<span class="badge '+s.rank+'">'+s.rank+'级信号</span>':'')+'</div>'+
-    '<div class="d-price"><div class="p num '+cls(price)+'" id="d-price">'+(price?n2(price):'--')+'</div>'+
+    '<div class="d-nm"><b>'+nm+'</b><span>'+code+'</span>'+(s?'<span class="badge '+s.rank+'">'+s.rank+'级信号</span>':'')+
+      (q?'<span class="mt" style="color:var(--up)">实时 '+liveStr()+'</span>':'')+'</div>'+
+    '<div class="d-price"><div class="p num '+cls(pct)+'" id="d-price">'+(price?n2(price):'--')+'</div>'+
       '<div class="ch num '+cls(pct)+'" id="d-chg">'+(pct!==null?(pc(pct)+'%'):'')+'</div></div>'+
     '<div class="d-kv" id="d-kv">'+
-      (s?'<span>量比<b>'+n2(s.volR,1)+'</b></span><span>近高<b>'+n2(s.hiPct,0)+'%</b></span>'+
+      '<span>昨收<b id="d-pre">'+n2(q?q.pre:(s?s.close/(1+(s.pct||0)/100):0))+'</b></span>'+
+      '<span>今开<b id="d-op">'+n2(q?q.op:0)+'</b></span>'+
+      (s?'<span>量比<b>'+n2(q&&q.vr?q.vr:s.volR,1)+'</b></span><span>近高<b>'+n2(s.hiPct,0)+'%</b></span>'+
          '<span>涨停<b>'+s.lim+'次</b></span><span>阴线<b>'+s.down+'日</b></span>':'')+
     '</div>'+
   '</div>'+
   '<div class="ctabs">'+
-    ['min','day','week'].map(function(k){
-      var lb={min:'分时',day:'日K',week:'周K'}[k];
-      return '<div class="ctab'+(S.ch===k?' on':'')+'" onclick="setChart(\''+k+'\')">'+lb+'</div>';
+    ['min','day','week','auction'].map(function(k){
+      var lb={min:'分时',day:'日K',week:'周K',auction:'竞价'}[k];
+      return '<div class="ctab'+(S.ch===k?' on':'')+'" data-ch="'+k+'" onclick="setChart(\''+k+'\')">'+lb+'</div>';
     }).join('')+
     '<div style="flex:1"></div>'+
     '<div class="ctab" id="ma-toggle" onclick="S.ma=!S.ma;drawChart()" style="font-size:11px">均线</div>'+
@@ -901,11 +1211,15 @@ function shareStock(){
 function render(anim){
   renderTopbar(); renderTabbar();
   var v=$('view');
-  var map={home:viewHome,market:viewMarket,signals:viewSignals,watch:viewWatch,me:viewMe,stock:viewStock};
+  var map={home:viewHome,market:viewMarket,signals:viewSignals,watch:viewWatch,me:viewMe,
+           stock:viewStock,live:viewLive,auction:viewAuction};
   var html=(map[S.page]||viewHome)();
   v.innerHTML = '<div class="ptr" id="ptr"><div class="sp"></div><span>下拉刷新</span></div>'+
                 '<div class="page">'+html+'</div>';
-  if(S.page==='stock'){ v.scrollTop=0; setTimeout(loadChart,30); }
+  if(S.page==='stock'){
+    v.scrollTop=0; setTimeout(loadChart,30);
+    if(S.dcode) fetchQuotes([S.dcode], updateLiveHeader);
+  }
   if(S.wantSearch){ S.wantSearch=0; setTimeout(openSearch,50); }
   window.scrollTo(0,0);
 }
@@ -927,44 +1241,85 @@ function openSearch(){
 }
 function closeSheet(){ $('mask').classList.remove('on'); $('sheet').classList.remove('on'); }
 function searchRow(p){
+  var q=lv(p.code), close=liveP(p.code,p.close), pct=livePct(p.code,p.pct);
   return '<div class="row" onclick="closeSheet();openStock(\''+p.code+'\')">'+
-    '<div class="row-l"><div class="row-nm">'+p.name+(p.rank?'<span class="badge '+p.rank+'">'+p.rank+'</span>':'')+'</div>'+
+    '<div class="row-l"><div class="row-nm">'+p.name+(p.rank?'<span class="badge '+p.rank+'">'+p.rank+'</span>':'')+
+      (q?'<span class="mt" style="color:var(--up)">实时</span>':'')+'</div>'+
     '<div class="row-cd">'+p.code+'</div></div>'+
-    '<div class="row-mid"><div class="row-price num '+cls(p.pct)+'">'+n2(p.close)+'</div>'+
-    '<div class="row-pct num '+cls(p.pct)+'">'+(p.pct!==undefined?pc(p.pct)+'%':'')+'</div></div></div>';
+    '<div class="row-mid"><div class="row-price num '+cls(pct)+'">'+n2(close)+'</div>'+
+    '<div class="row-pct num '+cls(pct)+'">'+(pct!==undefined&&pct!==null?pc(pct)+'%':'')+'</div></div></div>';
 }
 function doSearch(k){
   k=(k||'').trim();
   if(!k){ $('qres').innerHTML=POOL.slice(0,12).map(searchRow).join(''); return; }
   var r=POOL.filter(function(p){ return p.name.indexOf(k)>=0 || p.code.indexOf(k)>=0; }).slice(0,30);
   $('qres').innerHTML = r.length? r.map(searchRow).join('') : '<div class="empty">没有匹配的股票</div>';
+  if(r.length) fetchQuotes(r.map(function(p){return p.code}), function(){
+    var box=$('qres'); if(box) box.innerHTML=r.map(searchRow).join('');
+  });
 }
 
-/* ============ 图表 ============ */
+/* ============ 图表（东方财富主源，腾讯备源） ============ */
 var CH={bars:[],minute:null};
+var EM_UT='fa5fd1943c7b386f172d6893dbfba10b';
+function emSecid(code){ return (String(code).charAt(0)==='6'?'1.':'0.')+code; }
 function loadChart(){
   var code=S.dcode; if(!code) return;
-  var mk=market(code), key=mk+code;
-  if(S.ch==='min'){
-    fetch('https://web.ifzq.gtimg.cn/appstock/app/minute/query?code='+key)
-      .then(function(r){return r.json()})
-      .then(function(j){
-        var d=j.data && j.data[key];
-        if(!d || !d.data || !d.data.data || !d.data.data.length){
-          $('ohlc').textContent='该股当日无分时数据';
-          return;
-        }
-        var pts=d.data.data.map(function(s){
-          var a=s.split(' ');
-          return {t:a[0], p:parseFloat(a[1]), v:parseFloat(a[2])};
-        }).filter(function(x){return x.p>0});
-        var qt=j.data.qt && j.data.qt[key];
-        var pre = (qt && qt[4]) ? parseFloat(qt[4]) : pts[0].p;
-        CH.minute={pts:pts, date:d.data.date, pre:pre};
-        drawMinute();
-      }).catch(function(e){ $('ohlc').textContent='分时加载失败: '+(e&&e.message?e.message:e); });
-    return;
-  }
+  if(S.ch==='auction'){ loadAuction(); return; }
+  if(S.ch==='min'){ loadMinEM(code); return; }
+  loadKlineEM(code);
+}
+function loadMinEM(code){
+  var u='https://push2his.eastmoney.com/api/qt/stock/trends2/get?secid='+emSecid(code)+
+        '&fields1=f1,f2,f3,f4,f5,f6,f7,f8&fields2=f51,f52,f53,f54,f55,f56,f57,f58'+
+        '&iscr=0&ndays=1&ut='+EM_UT;
+  jsonp(u, function(j){
+    var d=j&&j.data;
+    if(!d || !d.trends || !d.trends.length){ loadMinQQ(code); return; }
+    var pts=d.trends.map(function(s){
+      var a=s.split(',');
+      return {t:a[0].slice(11,16).replace(':',''), p:+a[2], v:+a[5]};
+    }).filter(function(x){ return x.p>0; });
+    var pre=(+d.preClose)||((lv(code)||{}).pre)||pts[0].p;
+    CH.minute={pts:pts, date:String(d.trends[0]).slice(0,10).replace(/-/g,''), pre:pre};
+    drawMinute();
+  }, function(){ loadMinQQ(code); });
+}
+function loadMinQQ(code){
+  var key=qKey(code);
+  fetch('https://web.ifzq.gtimg.cn/appstock/app/minute/query?code='+key)
+    .then(function(r){return r.json()})
+    .then(function(j){
+      var d=j.data && j.data[key];
+      if(!d || !d.data || !d.data.data || !d.data.data.length){
+        $('ohlc').textContent='该股当日无分时数据'; return;
+      }
+      var pts=d.data.data.map(function(s){
+        var a=s.split(' '); return {t:a[0], p:parseFloat(a[1]), v:parseFloat(a[2])};
+      }).filter(function(x){return x.p>0});
+      var qt=j.data.qt && j.data.qt[key];
+      var pre=(qt && qt[4])?parseFloat(qt[4]):pts[0].p;
+      CH.minute={pts:pts, date:d.data.date, pre:pre};
+      drawMinute();
+    }).catch(function(e){ $('ohlc').textContent='分时加载失败'; });
+}
+function loadKlineEM(code){
+  var u='https://push2his.eastmoney.com/api/qt/stock/kline/get?secid='+emSecid(code)+
+        '&klt=101&fqt=1&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55,f56,f57'+
+        '&end=20500101&lmt=160&ut='+EM_UT;
+  jsonp(u, function(j){
+    var ks=j&&j.data&&j.data.klines;
+    if(!ks || !ks.length){ loadKlineQQ(code); return; }
+    var bars=ks.map(function(s){
+      var a=s.split(',');
+      return {d:a[0], o:+a[1], c:+a[2], h:+a[3], l:+a[4], v:+a[5]};
+    });
+    if(S.ch==='week') bars=toWeek(bars);
+    CH.bars=bars; drawKline();
+  }, function(){ loadKlineQQ(code); });
+}
+function loadKlineQQ(code){
+  var key=qKey(code);
   fetch('https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param='+key+',day,,,160,qfq')
     .then(function(r){return r.json()})
     .then(function(j){
@@ -974,14 +1329,127 @@ function loadChart(){
         return {d:r[0], o:+r[1], c:+r[2], h:+r[3], l:+r[4], v:+r[5]};
       });
       if(S.ch==='week') bars=toWeek(bars);
-      CH.bars=bars;
-      drawKline();
-    }).catch(function(e){ $('ohlc').textContent='ERR '+(e&&e.stack?e.stack:e); });
+      CH.bars=bars; drawKline();
+    }).catch(function(e){ $('ohlc').textContent='K线数据不可用'; });
 }
+/* 集合竞价：09:15-09:25 虚拟撮合曲线 + 09:25 最终竞价量 */
+function dbg(s){ if(location.search.indexOf('dbg')>=0) document.title='DBG '+s; }
+function loadAuction(){
+  var code=S.dcode; if(!code) return;
+  if(!$('ohlc')) return;
+  dbg('start');
+  $('ohlc').textContent='竞价数据加载中…';
+  fetchQuotes([code], function(){
+    var q=lv(code);
+    dbg('quote-'+(q?q.p:'none'));
+    updateLiveHeader();
+    var secid=emSecid(code);
+    var u='https://push2.eastmoney.com/api/qt/stock/details/get?secid='+secid+
+          '&fields1=f1,f2,f3,f4&fields2=f51,f52,f53,f54,f55&pos=-10000'+
+          '&ut='+EM_UT;
+    jsonp(u, function(j){
+      var d=j&&j.data&&j.data.details;
+      if(!d || !d.length){ auctionFallback(q); return; }
+      var pre=parseFloat(j.data.prePrice)||((q&&q.pre)||0);
+      var pts=[], final=null;
+      d.forEach(function(s){
+        var a=s.split(','), t=a[0], p=parseFloat(a[1]);
+        if(!t || !isFinite(p) || p<=0) return;
+        if(t<='09:25:00') pts.push({t:t, p:p, v:parseFloat(a[2])||0,
+                                    matched:parseFloat(a[3])||0});
+        if(t==='09:25:00') final={t:t,p:p,v:parseFloat(a[2])||0,matched:parseFloat(a[3])||0};
+      });
+      if(!pts.length || !pre){ auctionFallback(q); return; }
+      AUCTION[code]={pts:pts, final:final||pts[pts.length-1], pre:pre};
+      drawAuction();
+    }, function(){ auctionFallback(q); });
+  });
+}
+function auctionFallback(q){
+  q=q||lv(S.dcode);
+  if(!q || !q.pre || q.op<=0){
+    if($('ohlc')) $('ohlc').textContent='竞价数据暂不可用';
+    return;
+  }
+  function renderFallback(vol){
+    dbg('fallback-'+(q?q.op:'noq'));
+    if(!$('ohlc')) return;
+    $('ohlc').innerHTML='<span style="color:var(--gold)">集合竞价</span>'+
+      '<span>撮合价 <b class="'+cls(q.op-q.pre)+'">'+n2(q.op)+'</b></span>'+
+      '<span>竞价涨幅 <b class="'+cls(q.op-q.pre)+'">'+pc((q.op-q.pre)/q.pre*100)+'%</b></span>'+
+      (vol?'<span>竞价量 <b>'+n2(vol,0)+'手</b></span>':'')+
+      '<span style="color:var(--tx3)">逐笔曲线暂不可用</span>';
+  }
+  renderFallback(0);
+  // 腾讯分时首笔即 09:25 竞价成交量，作为逐笔接口不可用时的补充
+  fetch('https://web.ifzq.gtimg.cn/appstock/app/minute/query?code='+qKey(S.dcode))
+    .then(function(r){return r.json()})
+    .then(function(j){
+      var k=qKey(S.dcode), d=j.data&&j.data[k];
+      var row=d&&d.data&&d.data.data&&d.data.data[0];
+      if(row) renderFallback(parseFloat(row.split(' ')[2])||0);
+    }).catch(function(){});
+}
+function drawAuction(){
+  var cv=$('kchart'); if(!cv) return;
+  var a=AUCTION[S.dcode]; if(!a||!a.pts.length) return;
+  var g=setupCanvas(cv,330), ctx=g.ctx, W=g.w, H=330;
+  var padR=46, padL=4, top=8, priceH=H*0.64, volH=H*0.22;
+  var pts=a.pts, pre=a.pre||pts[0].p;
+  var lo=Math.min.apply(null,pts.map(function(x){return x.p}).concat([pre]));
+  var hi=Math.max.apply(null,pts.map(function(x){return x.p}).concat([pre]));
+  var mx=Math.max(Math.abs(hi-pre),Math.abs(pre-lo),0.01);
+  var Y=function(p){ return top+(1-(p-(pre-mx))/(2*mx))*priceH; };
+  var sec=function(t){ var p=t.split(':'); return (+p[0])*3600+(+p[1])*60+(+p[2]||0); };
+  var t0=sec('09:15:00'), t1=sec('09:25:00');
+  var X=function(t){ return padL+(W-padL-padR)*Math.max(0,Math.min(1,(sec(t)-t0)/(t1-t0))); };
+  ctx.fillStyle='#0B111C'; ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle='rgba(255,255,255,.055)'; ctx.lineWidth=1;
+  for(var i=0;i<=4;i++){
+    var y=top+priceH*i/4;
+    ctx.beginPath(); ctx.moveTo(padL,y+.5); ctx.lineTo(W-padR,y+.5); ctx.stroke();
+    ctx.fillStyle='#5A6478'; ctx.font='9px sans-serif'; ctx.textAlign='left';
+    ctx.fillText((pre+mx-2*mx*i/4).toFixed(2), W-padR+4, y+3.5);
+  }
+  ctx.strokeStyle='rgba(255,180,59,.45)'; ctx.setLineDash([3,3]);
+  ctx.beginPath(); ctx.moveTo(padL,Y(pre)); ctx.lineTo(W-padR,Y(pre)); ctx.stroke(); ctx.setLineDash([]);
+  var lastp=pts[pts.length-1].p;
+  var col=lastp>=pre?'#FF4B4B':'#12CB86';
+  var grad=ctx.createLinearGradient(0,top,0,top+priceH);
+  grad.addColorStop(0,cols(col,.26)); grad.addColorStop(1,cols(col,0));
+  ctx.beginPath(); ctx.moveTo(X(pts[0].t),Y(pts[0].p));
+  pts.forEach(function(p){ ctx.lineTo(X(p.t),Y(p.p)); });
+  ctx.lineTo(X(pts[pts.length-1].t),top+priceH); ctx.lineTo(X(pts[0].t),top+priceH);
+  ctx.closePath(); ctx.fillStyle=grad; ctx.fill();
+  ctx.strokeStyle=col; ctx.lineWidth=1.3; ctx.beginPath();
+  pts.forEach(function(p,i){ i?ctx.lineTo(X(p.t),Y(p.p)):ctx.moveTo(X(p.t),Y(p.p)); });
+  ctx.stroke();
+  var mv=Math.max.apply(null,pts.map(function(p){return p.v}))||1;
+  var v0=top+priceH+8;
+  pts.forEach(function(p){
+    var vh=p.v/mv*volH*0.85;
+    ctx.fillStyle=cols(col,.5);
+    ctx.fillRect(X(p.t)-1, v0+volH-vh, Math.max(1.5,(W-padL-padR)/pts.length*0.8), vh);
+  });
+  ctx.fillStyle='#8B96AB'; ctx.font='9px sans-serif';
+  ['09:15','09:20','09:25'].forEach(function(t,i){
+    ctx.textAlign=i===0?'left':(i===2?'right':'center');
+    var x=i===0?padL:(i===2?W-padR:padL+(W-padL-padR)/2);
+    ctx.fillText(t,x,H-4);
+  });
+  var f=a.final||pts[pts.length-1];
+  var openPct=pre>0?(f.p/pre-1)*100:0;
+  $('ohlc').innerHTML='<span style="color:var(--gold)">集合竞价</span>'+
+    '<span>撮合价 <b class="'+cls(openPct)+'">'+n2(f.p)+'</b></span>'+
+    '<span>竞价涨幅 <b class="'+cls(openPct)+'">'+pc(openPct)+'%</b></span>'+
+    '<span>竞价量 <b>'+n2(f.v,0)+'手</b></span>'+
+    '<span>匹配 <b>'+n2(f.matched,0)+'手</b></span>';
+}
+
 function setChart(k){
   S.ch=k;
-  var ts=document.querySelectorAll('.ctab');
-  ['min','day','week'].forEach(function(key,i){ if(ts[i]) ts[i].classList.toggle('on',key===k); });
+  var ts=document.querySelectorAll('.ctab[data-ch]');
+  for(var i=0;i<ts.length;i++) ts[i].classList.toggle('on', ts[i].getAttribute('data-ch')===k);
   drawChart();
 }
 function drawChart(){ var m=$('ma-toggle'); if(m) m.style.color=S.ma?'var(--gold)':'var(--tx3)'; loadChart(); }
@@ -1241,12 +1709,44 @@ function refreshData(){
 })();
 
 /* ============ 启动 ============ */
+function updateLiveHeader(){
+  if(S.page!=='stock'||!S.dcode) return;
+  var q=lv(S.dcode); if(!q||q.p<=0) return;
+  var dp=$('d-price'), dc=$('d-chg'), dpv=$('d-pre'), dop=$('d-op');
+  if(dp){ dp.textContent=n2(q.p); dp.className='p num '+cls(q.pct); }
+  if(dc){ dc.textContent=pc(q.pct)+'%'; dc.className='ch num '+cls(q.pct); }
+  if(dpv) dpv.textContent=n2(q.pre);
+  if(dop) dop.textContent=n2(q.op);
+  var mt=document.querySelector('.d-nm .mt');
+  if(mt) mt.textContent='实时 '+liveStr();
+}
 parsePrefs();
 parseHash();
 render();
 if(!location.hash) location.hash='#/home';
+/* 启动即拉一次实时行情：修正涨跌幅口径，并支持盘中扫描 */
+setTimeout(function(){
+  if(navigator.onLine===false) return;
+  refreshLive(function(){
+    updateLiveHeader();
+    if(liveActive() && (S.page==='home'||S.page==='live')) runLiveScan(true);
+    else if(S.page==='home'||S.page==='market'||S.page==='live') render();
+    if(S.page==='auction') loadAuctionRank();
+  });
+}, 250);
+/* 交易时段每 60 秒刷新行情；盘中页自动重跑扫描 */
 setInterval(function(){
-  if(!getAuto() || document.hidden || S.page==='stock') return;
+  if(document.hidden || navigator.onLine===false || !liveActive()) return;
+  refreshLive(function(){
+    if(S.page==='live') runLiveScan(true);
+    else if(S.page==='home'||S.page==='market'||S.page==='auction') render();
+    else updateLiveHeader();
+    if(S.page==='auction' && sess()==='auction') loadAuctionRank();
+  });
+}, 60*1000);
+/* 非交易时段的页面级自动同步（保留原逻辑） */
+setInterval(function(){
+  if(!getAuto() || document.hidden || S.page==='stock' || liveActive()) return;
   if(navigator.onLine===false) return;
   refreshData();
 }, 15*60*1000);

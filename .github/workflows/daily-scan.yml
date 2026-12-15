@@ -32,9 +32,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: data/daily
-          key: qibao-daily-${{ github.run_id }}
+          key: qibao-daily-v2-${{ github.run_id }}
           restore-keys: |
-            qibao-daily-
+            qibao-daily-v2-
 
       - name: Fetch stock list
         run: |
@@ -49,6 +49,9 @@ jobs:
 
       - name: Run market snapshot
         run: python tools/scripts/market_snapshot.py
+
+      - name: Build intraday baseline
+        run: python tools/scripts/build_base.py
 
       - name: Build page
         run: python tools/scripts/build_page.py

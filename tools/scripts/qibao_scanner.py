@@ -13,6 +13,7 @@
 """
 import pandas as pd
 import numpy as np
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,6 +32,10 @@ panel = panel[panel["isST"] == 0]
 # 只保留沪深主板
 panel = panel[panel["code6"].str.match(r"^(00|60)\d{4}$")]
 panel = panel.sort_values(["code6", "date"]).reset_index(drop=True)
+# 盘中执行时排除当日未收盘 K 线，避免把半根线当成收盘信号
+_bj = datetime.now(timezone(timedelta(hours=8)))
+if _bj.hour < 15:
+    panel = panel[panel["date"].dt.date < _bj.date()].reset_index(drop=True)
 G = panel.groupby("code6", sort=False)
 
 def shif(col, n):
