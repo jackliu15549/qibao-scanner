@@ -11,6 +11,8 @@
 8. 非ST，非停牌
 9. 沪深主板（60xxxx.SH 或 00xxxx.SZ）
 """
+import os
+
 import pandas as pd
 import numpy as np
 from datetime import datetime, timedelta, timezone
@@ -59,7 +61,8 @@ panel["lo20"] = G["low"].rolling(20).min().reset_index(level=0, drop=True)
 panel["is_lim"] = panel["close"] >= (panel["preclose"] * 1.1).round(2) - 0.011
 
 # 最近交易日
-latest_date = panel["date"].max()
+_env_date = os.environ.get("QB_SCAN_DATE", "").strip()
+latest_date = pd.to_datetime(_env_date) if _env_date else panel["date"].max()
 print(f"扫描日期: {latest_date.date()}")
 print(f"股票池: {panel['code6'].nunique()} 只主板非ST\n")
 
@@ -68,13 +71,15 @@ results = []
 panel_by_code = {c: grp.sort_values("date").reset_index(drop=True)
                  for c, grp in panel.groupby("code6")}
 
-for code6, sub in panel_by_code.items():
+for code6, sub_full in panel_by_code.items():
+    hits = sub_full.index[sub_full["date"] == latest_date]
+    if len(hits) == 0:
+        continue
+    sub = sub_full.iloc[:int(hits[0]) + 1]
     if len(sub) < 30:
         continue
     d = sub.iloc[-1]
     date = d["date"]
-    if date != latest_date:
-        continue
 
     close = d["close"]
     dif = d["dif"]
